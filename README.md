@@ -1,7 +1,6 @@
 # Web Voice Bot
 
  - 免 Telegram 與 BotFather Token——同時支援 **Windows 11** 與 **Linux / macOS** 的全端網頁語音助手，內建完整的 Python 語音管線（`ConversationStore` 多輪記憶、Edge-TTS、可抽換 `TTSProvider`、`ffmpeg -threads 1` 音訊正規化、Redis fail-open 配額保護與動態熱更新設定）。
- - ![wvb_index_2026-11-25 091842](Pictures/wvb_index_2026-11-25-091842.png)
 ---
 
 ## 快速啟動（3 步驟，內建防呆檢查）
