@@ -74,7 +74,10 @@ STATE_SCHEMA_VERSION = 2
 if str(BOT_REPO) not in sys.path:
     sys.path.insert(0, str(BOT_REPO))
 
-from bot.logging_context import RequestIdFilter, req_id_var  # noqa: F401  # pylint: disable=unused-import
+from bot.logging_context import (  # noqa: F401  # pylint: disable=unused-import
+    RequestIdFilter,
+    req_id_var,
+)
 from bot.memory import ConversationStore  # noqa: F401  # pylint: disable=unused-import
 from bot.redis_client import (  # noqa: F401  # pylint: disable=unused-import
     check_daily_quota,
@@ -126,7 +129,10 @@ except ImportError:  # pragma: no cover - bare Python fallback
 
 
 try:
-    from main import LOG_FORMAT, TokenRedactingFormatter  # pylint: disable=unused-import
+    from main import (  # pylint: disable=unused-import
+        LOG_FORMAT,
+        TokenRedactingFormatter,
+    )
 except ImportError:  # pragma: no cover - bare Python fallback
     LOG_FORMAT = "%(asctime)s [%(levelname)s] [req=%(req_id)s] %(name)s: %(message)s"
 
