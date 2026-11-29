@@ -16,7 +16,9 @@ def configure_utf8_stdio() -> None:
             try:
                 stream.reconfigure(encoding="utf-8", errors="replace")
             except (AttributeError, OSError):
-                logger.debug("Failed to reconfigure stdio stream encoding", exc_info=True)
+                logger.debug(
+                    "Failed to reconfigure stdio stream encoding", exc_info=True
+                )
 
 
 def resolve_bot_repo() -> Path:
@@ -26,7 +28,7 @@ def resolve_bot_repo() -> Path:
     local_dir = Path(__file__).resolve().parent.parent / "telegram-voice-bot"
     if local_dir.is_dir():
         return local_dir
-    return Path("/tmp/telegram-voice-bot")
+    return Path("/tmp/telegram-voice-bot")  # nosec B108 - last-resort path, only used if no repo dir is found
 
 
 def resolve_state_file() -> Path:
@@ -39,14 +41,20 @@ def resolve_state_file() -> Path:
     if sys.platform.startswith("win"):
         local_app_data = os.environ.get("LOCALAPPDATA")
         if local_app_data:
-            candidates.append(Path(local_app_data) / "web-voice-bot" / "live-state.json")
+            candidates.append(
+                Path(local_app_data) / "web-voice-bot" / "live-state.json"
+            )
     else:
         xdg_state = os.environ.get("XDG_STATE_HOME")
         if xdg_state:
             candidates.append(Path(xdg_state) / "web-voice-bot" / "live-state.json")
-        candidates.append(Path.home() / ".local" / "state" / "web-voice-bot" / "live-state.json")
+        candidates.append(
+            Path.home() / ".local" / "state" / "web-voice-bot" / "live-state.json"
+        )
 
-    candidates.append(Path(tempfile.gettempdir()) / "telegram-voice-bot-live-state.json")
+    candidates.append(
+        Path(tempfile.gettempdir()) / "telegram-voice-bot-live-state.json"
+    )
 
     for candidate in candidates:
         try:
@@ -66,18 +74,18 @@ STATE_SCHEMA_VERSION = 2
 if str(BOT_REPO) not in sys.path:
     sys.path.insert(0, str(BOT_REPO))
 
-from bot.logging_context import RequestIdFilter, req_id_var  # noqa: E402
-from bot.memory import ConversationStore  # noqa: E402
-from bot.redis_client import (  # noqa: E402
+from bot.logging_context import RequestIdFilter, req_id_var  # noqa: F401  # pylint: disable=unused-import
+from bot.memory import ConversationStore  # noqa: F401  # pylint: disable=unused-import
+from bot.redis_client import (  # noqa: F401  # pylint: disable=unused-import
     check_daily_quota,
     close_redis,
     create_ffmpeg_semaphore,
     create_tts_semaphore,
 )
-from bot.resource_profile import resolve_deployment_profile  # noqa: E402
+from bot.resource_profile import resolve_deployment_profile
 
 try:
-    from bot.tts_provider import get_tts_provider  # noqa: E402
+    from bot.tts_provider import get_tts_provider  # pylint: disable=unused-import
 except ImportError:  # pragma: no cover - bare Python fallback
 
     def get_tts_provider(provider_name: str, voice_name: str):  # type: ignore[misc]
@@ -87,7 +95,7 @@ except ImportError:  # pragma: no cover - bare Python fallback
 
 
 try:
-    from bot.worker import (  # noqa: E402
+    from bot.worker import (  # pylint: disable=unused-import
         TTS_MAX_CHARS,
         TTS_MAX_SENTENCES,
         _concat_mp3,
@@ -104,7 +112,9 @@ except ImportError:  # pragma: no cover - bare Python fallback
         for idx in range(start, len(text)):
             if text[idx] in _FALLBACK_SENTENCE_ENDS:
                 seg = text[pos : idx + 1].strip()
-                if seg and any(ch.isalnum() or "\u4e00" <= ch <= "\u9fff" for ch in seg):
+                if seg and any(
+                    ch.isalnum() or "\u4e00" <= ch <= "\u9fff" for ch in seg
+                ):
                     sentences.append(seg)
                 pos = idx + 1
         return pos, sentences
@@ -116,7 +126,7 @@ except ImportError:  # pragma: no cover - bare Python fallback
 
 
 try:
-    from main import LOG_FORMAT, TokenRedactingFormatter  # noqa: E402
+    from main import LOG_FORMAT, TokenRedactingFormatter  # pylint: disable=unused-import
 except ImportError:  # pragma: no cover - bare Python fallback
     LOG_FORMAT = "%(asctime)s [%(levelname)s] [req=%(req_id)s] %(name)s: %(message)s"
 

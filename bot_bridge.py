@@ -9,7 +9,7 @@ import logging
 import os
 import re
 import shutil
-import subprocess
+import subprocess  # nosec B404 - only fixed-argv git/python calls, shell=False
 import sys
 import time
 from collections.abc import Iterator
@@ -406,14 +406,14 @@ async def synthesize_voice(
 
 
 def _read_git_status_sync() -> tuple[str, str, list[str]]:
-    git_branch = subprocess.check_output(
+    git_branch = subprocess.check_output(  # nosec B603 B607 - fixed argv, no user input
         ["git", "-C", str(BOT_REPO), "rev-parse", "--abbrev-ref", "HEAD"],
         text=True,
         encoding="utf-8",
         errors="replace",
         stderr=subprocess.DEVNULL,
     ).strip()
-    git_commit = subprocess.check_output(
+    git_commit = subprocess.check_output(  # nosec B603 B607 - fixed argv, no user input
         ["git", "-C", str(BOT_REPO), "rev-parse", "--short", "HEAD"],
         text=True,
         encoding="utf-8",
@@ -1041,7 +1041,7 @@ def cmd_run_tests() -> dict:
         "PYTHONUTF8": "1",
         "PYTHONIOENCODING": "utf-8",
     }
-    pytest_res = subprocess.run(
+    pytest_res = subprocess.run(  # nosec B603 B607 - fixed argv, no user input
         ["python", "-m", "pytest", "-q", "--cov=bot", "--cov=main"],
         check=False,
         cwd=str(BOT_REPO),
@@ -1053,7 +1053,7 @@ def cmd_run_tests() -> dict:
         errors="replace",
         timeout=60,
     )
-    ruff_res = subprocess.run(
+    ruff_res = subprocess.run(  # nosec B603 B607 - fixed argv, no user input
         ["python", "-m", "ruff", "check", "."],
         check=False,
         cwd=str(BOT_REPO),
@@ -1065,7 +1065,7 @@ def cmd_run_tests() -> dict:
         errors="replace",
         timeout=30,
     )
-    mypy_res = subprocess.run(
+    mypy_res = subprocess.run(  # nosec B603 B607 - fixed argv, no user input
         ["python", "-m", "mypy", "bot/", "main.py", "--ignore-missing-imports"],
         check=False,
         cwd=str(BOT_REPO),
