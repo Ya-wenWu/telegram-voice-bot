@@ -266,8 +266,10 @@ async function _normalizeAudioBufferInner(
     if (rawBuf.length < 100) {
       throw new Error('錄音檔案過小（無有效音訊資料），請按住或開啟麥克風說話至少 1 秒再停止。');
     }
+    // eslint-disable-next-line security/detect-non-literal-fs-filename -- temp dir from mkdtemp + fixed filename from inputFileNameFromMime() whitelist
     const inFd = fs.openSync(inPath, 'wx', 0o600);
     try {
+      // eslint-disable-next-line security/detect-non-literal-fs-filename -- temp dir from mkdtemp + fixed filename from inputFileNameFromMime() whitelist
       fs.writeFileSync(inFd, rawBuf);
     } finally {
       fs.closeSync(inFd);
@@ -356,8 +358,10 @@ async function _normalizeAudioBufferInner(
 
     let outBuf: Buffer;
     try {
+      // eslint-disable-next-line security/detect-non-literal-fs-filename -- temp dir from mkdtemp + fixed output filename
       const outFd = fs.openSync(outPath, 'r');
       try {
+        // eslint-disable-next-line security/detect-non-literal-fs-filename -- temp dir from mkdtemp + fixed output filename
         outBuf = fs.readFileSync(outFd);
       } finally {
         fs.closeSync(outFd);
@@ -842,6 +846,7 @@ interface ServerDeploymentProfile {
 
 function readFirstIntFile(filePath: string): number | null {
   try {
+    // eslint-disable-next-line security/detect-non-literal-fs-filename -- callers pass only fixed /sys/fs/cgroup paths
     const raw = fs.readFileSync(filePath, 'utf-8').trim();
     if (!raw || raw.toLowerCase() === 'max') return null;
     const val = Number.parseInt(raw, 10);
@@ -2017,6 +2022,7 @@ async function createServer() {
         '}))',
       ].join('\n');
 
+      // eslint-disable-next-line security/detect-child-process -- pythonBin is resolved server-side by resolvePythonBin() (env/venv paths), argv is fixed, shell=false
       const child = spawn(pythonBin, ['-B', '-c', probeScript], {
         cwd: __dirname,
         stdio: ['ignore', 'pipe', 'pipe'],
@@ -2590,6 +2596,7 @@ async function createServer() {
         : process.env.XDG_STATE_HOME || path.join(os.homedir(), '.local', 'state');
     const dir = path.join(baseDir, 'web-voice-bot');
     try {
+      // eslint-disable-next-line security/detect-non-literal-fs-filename -- VOICE_DIAG_STORE_PATH comes from operator env/OS state dir, never from request data
       fs.mkdirSync(dir, { recursive: true });
       return path.join(dir, 'voice-diagnostics.json');
     } catch {
@@ -2601,7 +2608,9 @@ async function createServer() {
 
   function loadPersistedVoiceDiagnostics(): StoredVoiceDiagnosticReport[] {
     try {
+      // eslint-disable-next-line security/detect-non-literal-fs-filename -- VOICE_DIAG_STORE_PATH comes from operator env/OS state dir, never from request data
       if (!fs.existsSync(VOICE_DIAG_STORE_PATH)) return [];
+      // eslint-disable-next-line security/detect-non-literal-fs-filename -- VOICE_DIAG_STORE_PATH comes from operator env/OS state dir, never from request data
       const raw = fs.readFileSync(VOICE_DIAG_STORE_PATH, 'utf-8');
       const parsed = JSON.parse(raw);
       if (!Array.isArray(parsed)) return [];
@@ -2614,7 +2623,9 @@ async function createServer() {
   function savePersistedVoiceDiagnostics(reports: StoredVoiceDiagnosticReport[]): void {
     try {
       const tmpPath = `${VOICE_DIAG_STORE_PATH}.${process.pid}.tmp`;
+      // eslint-disable-next-line security/detect-non-literal-fs-filename -- VOICE_DIAG_STORE_PATH comes from operator env/OS state dir, never from request data
       fs.writeFileSync(tmpPath, JSON.stringify(reports.slice(0, MAX_VOICE_DIAG_REPORTS), null, 2), 'utf-8');
+      // eslint-disable-next-line security/detect-non-literal-fs-filename -- VOICE_DIAG_STORE_PATH comes from operator env/OS state dir, never from request data
       fs.renameSync(tmpPath, VOICE_DIAG_STORE_PATH);
     } catch {
       // Best-effort persistence; never break request handling
@@ -3428,6 +3439,7 @@ async function createServer() {
     let fileCount = 0;
 
     const walkDir = (absDir: string, relPrefix: string) => {
+      // eslint-disable-next-line security/detect-non-literal-fs-filename -- walks the project tree under __dirname only; symlinks skipped, no request-supplied path
       const entries = fs.readdirSync(absDir, { withFileTypes: true });
       for (const entry of entries) {
         if (entry.isSymbolicLink()) continue;
@@ -3447,6 +3459,7 @@ async function createServer() {
         if (lower.startsWith('.env.') && lower !== '.env.example') continue;
         if (ZIP_EXCLUDED_EXT_RE.test(lower)) continue;
         // Skip oversized binary blobs (>10 MB) to keep source archive fast & clean
+        // eslint-disable-next-line security/detect-non-literal-fs-filename -- walks the project tree under __dirname only; symlinks skipped, no request-supplied path
         const stat = fs.statSync(absPath);
         if (stat.size > 10 * 1024 * 1024) continue;
 
@@ -3455,6 +3468,7 @@ async function createServer() {
           relPath.startsWith('.githooks/') ||
           Boolean(stat.mode & 0o111);
 
+        // eslint-disable-next-line security/detect-non-literal-fs-filename -- walks the project tree under __dirname only; symlinks skipped, no request-supplied path
         zip.file(relPath, fs.readFileSync(absPath), {
           unixPermissions: isExecutable ? 0o755 : 0o644,
         });

@@ -189,6 +189,7 @@ function resolveAuditStorePath(): string {
       : process.env.XDG_STATE_HOME || path.join(os.homedir(), '.local', 'state');
   const dir = path.join(baseDir, 'web-voice-bot');
   try {
+    // eslint-disable-next-line security/detect-non-literal-fs-filename -- AUDIT_STORE_PATH comes from OS state dir, never from request data
     fs.mkdirSync(dir, { recursive: true });
     return path.join(dir, 'iso27036-checklist.json');
   } catch {
@@ -200,7 +201,9 @@ const AUDIT_STORE_PATH = resolveAuditStorePath();
 
 function loadPersistedChecklist(): PersistedChecklistState {
   try {
+    // eslint-disable-next-line security/detect-non-literal-fs-filename -- AUDIT_STORE_PATH comes from OS state dir, never from request data
     if (!fs.existsSync(AUDIT_STORE_PATH)) return { items: {} };
+    // eslint-disable-next-line security/detect-non-literal-fs-filename -- AUDIT_STORE_PATH comes from OS state dir, never from request data
     const raw = fs.readFileSync(AUDIT_STORE_PATH, 'utf-8');
     const parsed = JSON.parse(raw) as Partial<PersistedChecklistState>;
     if (parsed && typeof parsed.items === 'object' && parsed.items !== null) {
@@ -215,7 +218,9 @@ function loadPersistedChecklist(): PersistedChecklistState {
 function savePersistedChecklist(state: PersistedChecklistState): void {
   try {
     const tmpPath = `${AUDIT_STORE_PATH}.${process.pid}.tmp`;
+    // eslint-disable-next-line security/detect-non-literal-fs-filename -- AUDIT_STORE_PATH comes from OS state dir, never from request data
     fs.writeFileSync(tmpPath, JSON.stringify(state, null, 2), 'utf-8');
+    // eslint-disable-next-line security/detect-non-literal-fs-filename -- AUDIT_STORE_PATH comes from OS state dir, never from request data
     fs.renameSync(tmpPath, AUDIT_STORE_PATH);
   } catch {
     // Best-effort persistence
@@ -251,7 +256,9 @@ function encodeNpmPurl(name: string, version: string): string {
 }
 
 function parsePythonRequirements(filePath: string, scope: 'required' | 'dev'): SbomComponent[] {
+  // eslint-disable-next-line security/detect-non-literal-fs-filename -- callers pass fixed repo requirement files
   if (!fs.existsSync(filePath)) return [];
+  // eslint-disable-next-line security/detect-non-literal-fs-filename -- callers pass fixed repo requirement files
   const lines = fs.readFileSync(filePath, 'utf-8').split(/\r?\n/);
   const result: SbomComponent[] = [];
   for (const rawLine of lines) {
@@ -723,6 +730,7 @@ function locateArtifactsBrainDir(): string | null {
       const candidateDir = path.resolve(brainRoot, entry.name);
       if (!candidateDir.startsWith(`${brainRoot}${path.sep}`)) continue;
       const targetFile = path.resolve(candidateDir, GOVERNANCE_ARTIFACT_FILENAME);
+      // eslint-disable-next-line security/detect-non-literal-fs-filename -- targetFile is resolved under brainRoot and prefix-checked just above
       if (targetFile.startsWith(`${candidateDir}${path.sep}`) && fs.existsSync(targetFile)) {
         return candidateDir;
       }
@@ -876,6 +884,7 @@ function parseContractAnnexClauses(sectionText: string): ParsedContractAnnexClau
 function listRelatedArtifacts(brainDir: string): RelatedArtifactMetadata[] {
   const related: RelatedArtifactMetadata[] = [];
   try {
+    // eslint-disable-next-line security/detect-non-literal-fs-filename -- brainDir/mdPath are resolved under the fixed .aistudio/artifacts/brain or docs dirs
     const entries = fs.readdirSync(brainDir, { withFileTypes: true });
     for (const entry of entries) {
       if (!entry.isFile() || !entry.name.endsWith('.md')) continue;
@@ -886,8 +895,10 @@ function listRelatedArtifacts(brainDir: string): RelatedArtifactMetadata[] {
       let updatedAt: string | null = null;
       let userFacing = true;
 
+      // eslint-disable-next-line security/detect-non-literal-fs-filename -- brainDir/mdPath are resolved under the fixed .aistudio/artifacts/brain or docs dirs
       if (fs.existsSync(metaPath)) {
         try {
+          // eslint-disable-next-line security/detect-non-literal-fs-filename -- brainDir/mdPath are resolved under the fixed .aistudio/artifacts/brain or docs dirs
           const parsed = JSON.parse(fs.readFileSync(metaPath, 'utf-8')) as {
             summary?: string;
             updatedAt?: string;
@@ -902,6 +913,7 @@ function listRelatedArtifacts(brainDir: string): RelatedArtifactMetadata[] {
       }
 
       if (!userFacing) continue;
+      // eslint-disable-next-line security/detect-non-literal-fs-filename -- brainDir/mdPath are resolved under the fixed .aistudio/artifacts/brain or docs dirs
       const stat = fs.statSync(mdPath);
       related.push({
         id: entry.name.replace(/\.md$/i, ''),
@@ -932,9 +944,12 @@ export function loadIso27036GovernanceArtifact(): GovernanceArtifactPayload {
   let sourceAvailable = false;
   let fileMtime: string | null = null;
 
+  // eslint-disable-next-line security/detect-non-literal-fs-filename -- brainDir/mdPath are resolved under the fixed .aistudio/artifacts/brain or docs dirs
   if (mdPath && fs.existsSync(mdPath)) {
     try {
+      // eslint-disable-next-line security/detect-non-literal-fs-filename -- brainDir/mdPath are resolved under the fixed .aistudio/artifacts/brain or docs dirs
       rawMarkdown = fs.readFileSync(mdPath, 'utf-8');
+      // eslint-disable-next-line security/detect-non-literal-fs-filename -- brainDir/mdPath are resolved under the fixed .aistudio/artifacts/brain or docs dirs
       const stat = fs.statSync(mdPath);
       sizeBytes = stat.size;
       fileMtime = stat.mtime.toISOString();
@@ -949,8 +964,10 @@ export function loadIso27036GovernanceArtifact(): GovernanceArtifactPayload {
   let updatedAt: string | null = fileMtime;
   let userFacing = true;
 
+  // eslint-disable-next-line security/detect-non-literal-fs-filename -- brainDir/mdPath are resolved under the fixed .aistudio/artifacts/brain or docs dirs
   if (metaPath && fs.existsSync(metaPath)) {
     try {
+      // eslint-disable-next-line security/detect-non-literal-fs-filename -- brainDir/mdPath are resolved under the fixed .aistudio/artifacts/brain or docs dirs
       const parsed = JSON.parse(fs.readFileSync(metaPath, 'utf-8')) as {
         summary?: string;
         updatedAt?: string;
