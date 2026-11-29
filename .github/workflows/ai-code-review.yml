@@ -22,6 +22,9 @@ jobs:
     # Surface real failures: with continue-on-error the run looked green
     # while the opencode step was actually failing.
     continue-on-error: false
+    env:
+      # Single source for the review model; also used as the title (small) model below.
+      REVIEW_MODEL: opencode/deepseek-v4.1-flash-free
     steps:
       - uses: actions/checkout@v7
         with:
@@ -38,9 +41,9 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           # Session-title generation otherwise falls back to a built-in small model
           # (gpt-5.4-nano) that this workspace has disabled -> noisy 403 in the log.
-          OPENCODE_CONFIG_CONTENT: '{"small_model":"opencode/deepseek-v4.1-flash-free"}'
+          OPENCODE_CONFIG_CONTENT: ${{ format('{{"small_model":"{0}"}}', env.REVIEW_MODEL) }}
         with:
-          model: opencode/deepseek-v4.1-flash-free
+          model: ${{ env.REVIEW_MODEL }}
           variant: high
           use_github_token: true
           prompt: |
