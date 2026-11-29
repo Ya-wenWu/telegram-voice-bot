@@ -38,7 +38,7 @@ function fail(label, detail, fix) {
 }
 
 function runCmd(cmd, args, cwd = ROOT) {
-  // eslint-disable-next-line security/detect-child-process -- runCmd is called only with literal commands (git/node/python); shell=false
+  // eslint-disable-next-line security/detect-child-process -- runCmd is called only with literals (git/ffmpeg) or the locally resolved Python binary (PYTHON_BIN/venv, operator-controlled); shell=false
   return spawnSync(cmd, args, {
     cwd,
     encoding: 'utf-8',

@@ -269,7 +269,7 @@ async function _normalizeAudioBufferInner(
     // eslint-disable-next-line security/detect-non-literal-fs-filename -- temp dir from mkdtemp + fixed filename from inputFileNameFromMime() whitelist
     const inFd = fs.openSync(inPath, 'wx', 0o600);
     try {
-      // eslint-disable-next-line security/detect-non-literal-fs-filename -- temp dir from mkdtemp + fixed filename from inputFileNameFromMime() whitelist
+      // eslint-disable-next-line security/detect-non-literal-fs-filename -- fd opened just above on the mkdtemp-based inPath, not a filename
       fs.writeFileSync(inFd, rawBuf);
     } finally {
       fs.closeSync(inFd);
@@ -361,7 +361,7 @@ async function _normalizeAudioBufferInner(
       // eslint-disable-next-line security/detect-non-literal-fs-filename -- temp dir from mkdtemp + fixed output filename
       const outFd = fs.openSync(outPath, 'r');
       try {
-        // eslint-disable-next-line security/detect-non-literal-fs-filename -- temp dir from mkdtemp + fixed output filename
+        // eslint-disable-next-line security/detect-non-literal-fs-filename -- fd opened just above on the mkdtemp-based outPath, not a filename
         outBuf = fs.readFileSync(outFd);
       } finally {
         fs.closeSync(outFd);
