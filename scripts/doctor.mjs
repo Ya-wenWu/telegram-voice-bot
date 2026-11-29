@@ -38,6 +38,7 @@ function fail(label, detail, fix) {
 }
 
 function runCmd(cmd, args, cwd = ROOT) {
+  // eslint-disable-next-line security/detect-child-process -- runCmd is called only with literal commands (git/node/python); shell=false
   return spawnSync(cmd, args, {
     cwd,
     encoding: 'utf-8',
@@ -48,7 +49,9 @@ function runCmd(cmd, args, cwd = ROOT) {
 
 function parseEnvFile(filePath) {
   const result = {};
+  // eslint-disable-next-line security/detect-non-literal-fs-filename -- local CLI diagnostics; paths are repo-relative constants or the user's own .env
   if (!fs.existsSync(filePath)) return result;
+  // eslint-disable-next-line security/detect-non-literal-fs-filename -- local CLI diagnostics; paths are repo-relative constants or the user's own .env
   const content = fs.readFileSync(filePath, 'utf-8');
   for (const rawLine of content.split(/\r?\n/)) {
     const line = rawLine.trim();
@@ -78,6 +81,7 @@ function resolvePythonBin() {
     '/opt/bot-venv/bin/python',
   ];
   for (const c of candidates) {
+    // eslint-disable-next-line security/detect-non-literal-fs-filename -- local CLI diagnostics; paths are repo-relative constants or the user's own .env
     if (fs.existsSync(c)) return c;
   }
   return IS_WIN ? 'python' : 'python3';

@@ -22,6 +22,7 @@ export default defineConfig(() => {
             const distDir = path.resolve(import.meta.dirname, 'dist');
             const srcAssets = path.resolve(import.meta.dirname, 'src/assets');
           const distAssets = path.resolve(distDir, 'src/assets');
+          // eslint-disable-next-line security/detect-non-literal-fs-filename -- build-time paths resolved from import.meta.dirname
           if (fs.existsSync(distDir) && fs.existsSync(srcAssets)) {
             fs.cpSync(srcAssets, distAssets, {recursive: true, force: true});
           }
