@@ -21,7 +21,7 @@ from bridge_lib.compat import (
 )
 from bridge_lib.slash_commands import PrepareContext, log_lines, slash_command_response
 from bridge_lib.voice import (
-    DEMO_SECRET,
+    LOG_REDACTION_SAMPLE,
     setup_capture_logger,
     split_sentences,
     synthesize_voice,
@@ -152,7 +152,7 @@ async def cmd_check_access(payload: dict) -> dict:
 
     state["req_counter"] += 1
     req_id = str(state["req_counter"])
-    log, buf = setup_capture_logger(req_id, [DEMO_SECRET])
+    log, buf = setup_capture_logger(req_id, [LOG_REDACTION_SAMPLE])
 
     log.info(
         "Incoming voice upload (bot=%s) from user_id=%d chat_id=%s",
@@ -204,7 +204,7 @@ async def cmd_prepare(payload: dict) -> dict:
         state["req_counter"] += 1
         req_id = str(state["req_counter"])
 
-    log, buf = setup_capture_logger(req_id, [DEMO_SECRET])
+    log, buf = setup_capture_logger(req_id, [LOG_REDACTION_SAMPLE])
     t_start = time.monotonic()
 
     if not existing_req_id:
@@ -343,7 +343,7 @@ async def cmd_finalize(payload: dict) -> dict:
     llm_ms = float(payload.get("llmMs") or 0.0)
     stt_ms = float(payload.get("sttMs") or 0.0)
 
-    log, buf = setup_capture_logger(req_id, [DEMO_SECRET])
+    log, buf = setup_capture_logger(req_id, [LOG_REDACTION_SAMPLE])
     t_start = time.monotonic()
 
     if stt_ms > 0:

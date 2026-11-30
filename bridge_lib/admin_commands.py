@@ -212,23 +212,6 @@ def cmd_update_config(payload: dict) -> dict:
     return {"ok": True, "config": cfg}
 
 
-def _run_check(
-    argv: list[str], sub_env: dict[str, str], timeout: int
-) -> "subprocess.CompletedProcess[str]":
-    return subprocess.run(  # nosec B603 B607 - fixed argv, no user input
-        argv,
-        check=False,
-        cwd=str(BOT_REPO),
-        env=sub_env,
-        shell=False,
-        capture_output=True,
-        text=True,
-        encoding="utf-8",
-        errors="replace",
-        timeout=timeout,
-    )
-
-
 def _check_summary(res: "subprocess.CompletedProcess[str]") -> dict:
     return {
         "exitCode": res.returncode,
@@ -245,14 +228,41 @@ def cmd_run_tests() -> dict:
         "PYTHONUTF8": "1",
         "PYTHONIOENCODING": "utf-8",
     }
-    pytest_res = _run_check(
-        ["python", "-m", "pytest", "-q", "--cov=bot", "--cov=main"], sub_env, 60
+    pytest_res = subprocess.run(  # nosec B603 B607 - fixed argv, no user input
+        ["python", "-m", "pytest", "-q", "--cov=bot", "--cov=main"],
+        check=False,
+        cwd=str(BOT_REPO),
+        env=sub_env,
+        shell=False,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=60,
     )
-    ruff_res = _run_check(["python", "-m", "ruff", "check", "."], sub_env, 30)
-    mypy_res = _run_check(
+    ruff_res = subprocess.run(  # nosec B603 B607 - fixed argv, no user input
+        ["python", "-m", "ruff", "check", "."],
+        check=False,
+        cwd=str(BOT_REPO),
+        env=sub_env,
+        shell=False,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=30,
+    )
+    mypy_res = subprocess.run(  # nosec B603 B607 - fixed argv, no user input
         ["python", "-m", "mypy", "bot/", "main.py", "--ignore-missing-imports"],
-        sub_env,
-        30,
+        check=False,
+        cwd=str(BOT_REPO),
+        env=sub_env,
+        shell=False,
+        capture_output=True,
+        text=True,
+        encoding="utf-8",
+        errors="replace",
+        timeout=30,
     )
     return {
         "ok": pytest_res.returncode == 0
