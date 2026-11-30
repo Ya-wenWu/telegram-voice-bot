@@ -114,16 +114,21 @@ def current_day_key(override: str | None = None) -> str:
 
 @contextmanager
 def _state_lock() -> Iterator[None]:
-    """Advisory file lock around state reads/writes to prevent torn JSON under concurrency."""
+    """Advisory file lock around state reads/writes to prevent torn JSON under concurrency.
+
+    If the lock cannot be taken (read-only dir, no fcntl) the body still runs unlocked.
+    Errors raised by the body propagate unchanged.
+    """
     lock_path = STATE_FILE.with_suffix(".lock")
     lock_fd = None
     try:
-        lock_path.parent.mkdir(parents=True, exist_ok=True)
-        lock_fd = os.open(str(lock_path), os.O_CREAT | os.O_RDWR, 0o600)
-        if fcntl is not None:
-            fcntl.flock(lock_fd, fcntl.LOCK_EX)
-        yield
-    except OSError:
+        try:
+            lock_path.parent.mkdir(parents=True, exist_ok=True)
+            lock_fd = os.open(str(lock_path), os.O_CREAT | os.O_RDWR, 0o600)
+            if fcntl is not None:
+                fcntl.flock(lock_fd, fcntl.LOCK_EX)
+        except OSError:
+            pass
         yield
     finally:
         if lock_fd is not None:
