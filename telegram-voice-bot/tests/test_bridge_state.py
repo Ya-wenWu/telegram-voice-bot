@@ -1,17 +1,13 @@
 """Unit tests for the pure state logic in ``bridge_lib.botstate``."""
 
-import logging
 import os
-import sys
-from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from bridge_helpers import BRIDGE_PRESENT, forget_bridge_modules, import_bridge
 
-REPO_ROOT = Path(__file__).resolve().parents[2]
 pytestmark = pytest.mark.skipif(
-    not (REPO_ROOT / "bridge_lib").is_dir(),
-    reason="bridge_lib not present (bot-only checkout)",
+    not BRIDGE_PRESENT, reason="bridge_lib not present (bot-only checkout)"
 )
 
 DAY = "2026-11-30"
@@ -20,33 +16,13 @@ OLD_DAY = "2020-01-01"
 
 @pytest.fixture
 def botstate(tmp_path, monkeypatch):
-    """Import bridge_lib.botstate with a throwaway state file and a fixed deployment profile."""
-    monkeypatch.setenv("BOT_STATE_FILE", str(tmp_path / "state.json"))
-    monkeypatch.setenv("BOT_REPO_DIR", str(REPO_ROOT / "telegram-voice-bot"))
-    monkeypatch.setenv("DEPLOYMENT_PROFILE", "high")
-    monkeypatch.syspath_prepend(str(REPO_ROOT))
-    for name in [
-        m for m in sys.modules if m == "bridge_lib" or m.startswith("bridge_lib.")
-    ]:
-        monkeypatch.delitem(sys.modules, name)
-    # bridge_lib.compat re-points every root StreamHandler at stderr (right for the CLI, wrong
-    # for pytest's capture handler), so hide the root handlers while it is imported.
-    root = logging.getLogger()
-    saved_handlers = root.handlers[:]
-    root.handlers = []
-    try:
-        from bridge_lib import botstate as module
-    finally:
-        root.handlers = saved_handlers
-
+    """bridge_lib.botstate bound to a throwaway state file and a fixed deployment profile."""
+    module = import_bridge(monkeypatch, tmp_path, "bridge_lib.botstate")
     monkeypatch.setattr(
         module, "ACTIVE_PROFILE", SimpleNamespace(mode="high_concurrency", max_bots=3)
     )
     yield module
-    for name in [
-        m for m in sys.modules if m == "bridge_lib" or m.startswith("bridge_lib.")
-    ]:
-        sys.modules.pop(name, None)
+    forget_bridge_modules()
 
 
 class TestSanitizeBotId:
