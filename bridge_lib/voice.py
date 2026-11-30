@@ -23,8 +23,8 @@ from bridge_lib.compat import (
     req_id_var,
 )
 
-# Demo secret that the capture logger always redacts from per-request logs.
-DEMO_SECRET = ":".join(["123456789", "WEB_SESSION_MASK_DEMO"])  # noqa: FLY002
+# Sample value the capture logger always masks in per-request logs (not a credential).
+LOG_REDACTION_SAMPLE = ":".join(["123456789", "WEB_SESSION_MASK_DEMO"])  # noqa: FLY002
 
 
 def setup_capture_logger(
