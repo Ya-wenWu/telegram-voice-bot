@@ -65,6 +65,8 @@ chmod +x ./start-linux.sh && ./start-linux.sh
 | `npm run lint` | 執行 TypeScript 型別檢查 |
 | `npm run clean` | 跨平台清理 `dist/` 編譯快取 |
 
+修改程式碼前請先閱讀 [開發安全規範](docs/開發安全規範.md)（金鑰、對外路由、子行程與路徑、抑制警報的規則，以及提交 PR 前的檢查清單）。
+
 ---
 
 ## 雲端部署提醒
