@@ -11,7 +11,7 @@ import json
 import sys
 
 import pytest
-from bridge_helpers import BRIDGE_PRESENT, forget_bridge_modules, import_bridge
+from bridge_helpers import BRIDGE_PRESENT, bridge_import_env, forget_bridge_modules
 
 DAY = "2026-11-30"
 
@@ -23,7 +23,8 @@ pytestmark = pytest.mark.skipif(
 @pytest.fixture
 def bridge_env(tmp_path, monkeypatch, capsys):
     """Callable ``run(cmd, payload) -> (exit_code, result)`` bound to a fresh state file."""
-    bridge = import_bridge(monkeypatch, tmp_path, "bot_bridge")
+    with bridge_import_env(monkeypatch, tmp_path):
+        import bot_bridge as bridge
 
     def run(cmd=None, payload=None):
         monkeypatch.setattr(sys, "argv", ["bot_bridge.py"] + ([cmd] if cmd else []))
