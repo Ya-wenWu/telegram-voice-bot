@@ -9,6 +9,7 @@
 
 ## Standards
 
+- **Read and follow [docs/開發安全規範.md](../docs/開發安全規範.md)** (secrets, exposed routes, subprocess/path/import rules, suppression policy, pre-PR checks). It is mandatory for every change, including AI-assisted ones.
 - All PRs require 1 approval
 - CI checks must pass
 - No hardcoded secrets
