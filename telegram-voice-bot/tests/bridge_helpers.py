@@ -1,8 +1,8 @@
 """Shared helpers for tests of the root-level bridge (``bot_bridge.py`` / ``bridge_lib``)."""
 
-import importlib
 import logging
 import sys
+from contextlib import contextmanager
 from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -18,12 +18,14 @@ def _purge_bridge_modules() -> None:
         sys.modules.pop(name, None)
 
 
-def import_bridge(monkeypatch, tmp_path, module: str):
-    """Import a bridge module fresh, bound to a throwaway state file.
+@contextmanager
+def bridge_import_env(monkeypatch, tmp_path):
+    """Prepare the process so ``import bot_bridge`` / ``import bridge_lib.*`` is safe in a test.
 
     ``bridge_lib.compat`` reads its configuration from the environment at import time and
     re-points every root StreamHandler at stderr (right for the CLI, wrong for pytest's
-    capture handler), so the env is set first and the root handlers are hidden meanwhile.
+    capture handler), so the env is set first, stale bridge modules are dropped, and the
+    root handlers are hidden while the ``with`` body performs the import.
     """
     monkeypatch.setenv("BOT_STATE_FILE", str(tmp_path / "state.json"))
     monkeypatch.setenv("BOT_REPO_DIR", str(REPO_ROOT / "telegram-voice-bot"))
@@ -37,7 +39,7 @@ def import_bridge(monkeypatch, tmp_path, module: str):
     saved_handlers = root.handlers[:]
     root.handlers = []
     try:
-        return importlib.import_module(module)
+        yield
     finally:
         root.handlers = saved_handlers
 

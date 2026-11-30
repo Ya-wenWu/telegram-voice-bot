@@ -4,7 +4,7 @@ import os
 from types import SimpleNamespace
 
 import pytest
-from bridge_helpers import BRIDGE_PRESENT, forget_bridge_modules, import_bridge
+from bridge_helpers import BRIDGE_PRESENT, bridge_import_env, forget_bridge_modules
 
 pytestmark = pytest.mark.skipif(
     not BRIDGE_PRESENT, reason="bridge_lib not present (bot-only checkout)"
@@ -17,7 +17,8 @@ OLD_DAY = "2020-01-01"
 @pytest.fixture
 def botstate(tmp_path, monkeypatch):
     """bridge_lib.botstate bound to a throwaway state file and a fixed deployment profile."""
-    module = import_bridge(monkeypatch, tmp_path, "bridge_lib.botstate")
+    with bridge_import_env(monkeypatch, tmp_path):
+        from bridge_lib import botstate as module
     monkeypatch.setattr(
         module, "ACTIVE_PROFILE", SimpleNamespace(mode="high_concurrency", max_bots=3)
     )
