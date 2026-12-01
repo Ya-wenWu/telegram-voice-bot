@@ -49,7 +49,8 @@ jobs:
         env:
           MODEL: ${{ env.REVIEW_MODEL }}
           VARIANT: high
-          USE_GITHUB_TOKEN: "true"
+          # Boolean switch (use GITHUB_TOKEN directly, skip the OIDC exchange), not a credential.
+          USE_GITHUB_TOKEN: ${{ true }}
           OPENCODE_API_KEY: ${{ secrets.OPENCODE_API_KEY }}
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           # Session-title generation otherwise falls back to a built-in small model
