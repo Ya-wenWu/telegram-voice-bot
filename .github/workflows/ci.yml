@@ -104,3 +104,10 @@ jobs:
           mypy bot/ main.py --ignore-missing-imports
       - name: Test
         run: python -m pytest -v --cov=.
+      - name: Bridge checks (lint, security, complexity)
+        working-directory: .
+        run: |
+          ruff check bot_bridge.py bridge_lib
+          ruff format --check bot_bridge.py bridge_lib
+          bandit -q -r bot_bridge.py bridge_lib
+          lizard -w -C 10 bot_bridge.py bridge_lib
