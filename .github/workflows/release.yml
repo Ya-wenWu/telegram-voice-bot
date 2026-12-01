@@ -19,11 +19,11 @@ jobs:
           python-version: "3.12"
 
       - name: Generate SBOM
-        uses: CycloneDX/gh-python-generate-sbom@39fe80937489538e12de5a7b427e078649ec44bb # v2.0.0
-        with:
-          input: telegram-voice-bot/requirements.txt
-          output: sbom.json
-          format: json
+        run: |
+          python -m venv .sbom-env
+          .sbom-env/bin/pip install -r telegram-voice-bot/requirements.txt
+          python -m pip install cyclonedx-bom==7.2.1
+          cyclonedx-py environment --of JSON -o sbom.json .sbom-env
 
       - name: Create Release
         uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
