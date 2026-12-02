@@ -28,6 +28,7 @@ import {
   prepareHistoryForModel,
   sanitizeBotOutput,
   sanitizeUserInput,
+  screenUserText,
   wrapUntrustedUserMessage,
 } from './promptGuard.js';
 import {
@@ -536,7 +537,8 @@ async function generateBotReply(
     })),
     {
       role: 'user',
-      parts: [{ text: wrapUntrustedUserMessage(userText) }],
+      // Screened here as well (callers already block earlier) so enforcement does not depend on call order.
+      parts: [{ text: wrapUntrustedUserMessage(screenUserText(userText)) }],
     },
   ];
 

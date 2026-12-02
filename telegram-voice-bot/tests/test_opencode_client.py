@@ -447,3 +447,12 @@ class TestPromptInjectionEnforcement:
         )
         msgs = oc_mod._messages("next", [{"role": "assistant", "content": long_reply}])
         assert msgs[1]["content"] == oc_mod._ASSISTANT_PLACEHOLDER
+
+    def test_history_entries_are_rebuilt_without_extra_keys(self):
+        history = [
+            {"role": "user", "content": "hi", "name": "x", "tool_calls": [1]},
+            {"role": "assistant", "content": "yo", "extra": "y"},
+        ]
+        msgs = oc_mod._messages("next", history)
+        assert msgs[1] == {"role": "user", "content": "hi"}
+        assert msgs[2] == {"role": "assistant", "content": "yo"}

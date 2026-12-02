@@ -15,6 +15,7 @@ import {
   sanitizeUserInput,
   screenUserText,
 } from '../promptGuard.ts';
+import { assertRuleFlags, regexLiteral } from './regex-literal.ts';
 
 let failures = 0;
 function check(name: string, fn: () => void): void {
@@ -89,7 +90,19 @@ check('history: assistant payload beyond the user-message cap is still caught', 
   assert.equal(turns[0].text, ASSISTANT_PLACEHOLDER);
 });
 
-const total = sharedRules.cases.block.length + sharedRules.cases.allow.length + 7;
+check('regexLiteral escapes bare slashes and keeps escape pairs intact', () => {
+  assert.equal(regexLiteral('a/b', 'i'), '/a\\/b/i');
+  assert.equal(regexLiteral('a\\/b', ''), '/a\\/b/');
+  assert.equal(regexLiteral('a\\\\/b', ''), '/a\\\\\\/b/'); // escaped backslash, then a bare slash
+  assert.equal(regexLiteral('[/]', 'm'), '/[\\/]/m');
+});
+check('rule flags other than i/m are rejected', () => {
+  assertRuleFlags('im');
+  assert.throws(() => assertRuleFlags('g'));
+  assert.throws(() => assertRuleFlags('iy'));
+});
+
+const total = sharedRules.cases.block.length + sharedRules.cases.allow.length + 9;
 if (failures > 0) {
   console.error(`${failures} of ${total} checks failed`);
   process.exit(1);
