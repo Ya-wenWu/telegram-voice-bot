@@ -10,7 +10,8 @@
     "preview": "vite preview",
     "doctor": "node scripts/doctor.mjs",
     "clean": "node -e \"import('fs').then(fs=>{fs.rmSync('dist',{recursive:true,force:true});fs.rmSync('server.js',{force:true});})\"",
-    "lint": "tsc --noEmit"
+    "lint": "tsc --noEmit",
+    "test:guard": "tsx scripts/check-prompt-guard.ts"
   },
   "dependencies": {
     "@google/genai": "3.6.1",
