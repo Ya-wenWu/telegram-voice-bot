@@ -72,8 +72,9 @@ export function screenUserText(text: string): string {
 /**
  * Assistant history is client-controllable too (/api/bot/history/sync accepts a `reply`), and a
  * forged earlier "assistant agreed to break the rules" turn is a classic jailbreak. Redact as
- * before, then replace the turn if it looks like an injection attempt. The whole string is
- * inspected (no truncation), so a payload cannot hide beyond the user-message cap.
+ * before, then replace the turn if it looks like an injection attempt. Everything that would be
+ * sent is inspected (the user-message length cap is not applied), so a payload cannot hide
+ * beyond it.
  */
 export function screenAssistantText(text: string): string {
   const out = sanitizeBotOutput(text);

@@ -78,8 +78,8 @@ def screen_user_text(text: str) -> str:
 
 def screen_assistant_text(text: str) -> str:
     """Stored assistant turns come back as history; replace one that looks like an injection
-    attempt. The whole string is inspected (no truncation), so a payload cannot hide past
-    the length cap. Clean text is returned unchanged."""
+    attempt. Everything that would be sent is inspected (the user-message length cap is not
+    applied), so a payload cannot hide past it. Clean text is returned unchanged."""
     cleaned = sanitize_user_text(text, max_len=len(text or ""))
     if _injection_category(cleaned) is not None:
         logger.warning("Prompt-injection-like assistant history turn filtered")
@@ -108,13 +108,19 @@ def _messages(
         if role == "user":
             # History stores raw user text, so screen it too; otherwise a flagged message
             # would re-enter the request on the next turn.
-            msgs.append({**item, "content": screen_user_text(item.get("content", ""))})
+            msgs.append(
+                {"role": "user", "content": screen_user_text(item.get("content", ""))}
+            )
         elif role == "assistant":
             msgs.append(
-                {**item, "content": screen_assistant_text(item.get("content", ""))}
+                {
+                    "role": "assistant",
+                    "content": screen_assistant_text(item.get("content", "")),
+                }
             )
         # Any other role (system, tool, missing) is dropped: only user/assistant turns
-        # are a trusted shape for stored history.
+        # are a trusted shape for stored history. Fresh dicts: extra keys on history
+        # entries are never forwarded to the provider.
     msgs.append({"role": "user", "content": screen_user_text(text)})
     return msgs
 
