@@ -3,9 +3,17 @@
  * Protects both text chat and voice-transcribed speech before reaching Gemini or ConversationStore.
  */
 
-// Detection rules, normalization character classes and the placeholder live in ONE file shared
-// with the Python side (telegram-voice-bot/bot/opencode_client.py). Edit that file, not this one.
-import sharedRules from './telegram-voice-bot/bot/injection_rules.json' with { type: 'json' };
+// Detection rules, normalization character classes and the placeholder are generated from ONE
+// file shared with the Python side (telegram-voice-bot/bot/injection_rules.json). Edit that
+// file and run `npm run gen:guard`; do not edit promptGuardRules.generated.ts by hand.
+import {
+  CONTROL_CHARS_RE,
+  INJECTION_PLACEHOLDER,
+  INJECTION_RULES,
+  INVISIBLE_SMUGGLING_RE,
+} from './promptGuardRules.generated.js';
+
+export { INJECTION_PLACEHOLDER };
 
 export const MAX_USER_MESSAGE_CHARS = 2000;
 export const MAX_TRANSCRIPT_CHARS = 1000;
@@ -17,12 +25,8 @@ export interface InjectionCheckResult {
   reason?: string;
 }
 
-/** Text sent to the model in place of a history message that looks like an injection attempt. */
-export const INJECTION_PLACEHOLDER: string = sharedRules.placeholder;
-
-// Strip invisible zero-width, bidi-override, and ASCII control characters used in prompt smuggling
-const INVISIBLE_SMUGGLING_RE = new RegExp(sharedRules.normalize.invisible_chars, 'g');
-const CONTROL_CHARS_RE = new RegExp(sharedRules.normalize.control_chars, 'g');
+// Strip invisible zero-width, bidi-override, and control characters used in prompt smuggling
+// (INVISIBLE_SMUGGLING_RE / CONTROL_CHARS_RE come from the shared rule file).
 
 export function sanitizeUserInput(raw: string, maxChars = MAX_USER_MESSAGE_CHARS): string {
   const cleaned = String(raw ?? '')
@@ -32,18 +36,6 @@ export function sanitizeUserInput(raw: string, maxChars = MAX_USER_MESSAGE_CHARS
   if (cleaned.length <= maxChars) return cleaned;
   return cleaned.slice(0, maxChars);
 }
-
-interface DetectionRule {
-  category: NonNullable<InjectionCheckResult['category']>;
-  reason: string;
-  pattern: RegExp;
-}
-
-const INJECTION_RULES: DetectionRule[] = sharedRules.rules.map((rule) => ({
-  category: rule.category as DetectionRule['category'],
-  reason: rule.reason,
-  pattern: new RegExp(rule.pattern, rule.flags),
-}));
 
 export function detectPromptInjection(text: string): InjectionCheckResult {
   const normalized = sanitizeUserInput(text, MAX_USER_MESSAGE_CHARS);
