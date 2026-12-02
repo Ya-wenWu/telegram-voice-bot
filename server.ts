@@ -25,6 +25,7 @@ import {
   SYSTEM_POLICY_SENTINEL,
   checkRateLimit,
   detectPromptInjection,
+  prepareHistoryForModel,
   sanitizeBotOutput,
   sanitizeUserInput,
   wrapUntrustedUserMessage,
@@ -528,16 +529,10 @@ async function generateBotReply(
   const t0 = Date.now();
 
   const contents = [
-    ...history.map((msg) => ({
-      role: msg.role === 'assistant' ? 'model' : 'user',
-      parts: [
-        {
-          text:
-            msg.role === 'assistant'
-              ? sanitizeBotOutput(msg.content)
-              : wrapUntrustedUserMessage(sanitizeUserInput(msg.content)),
-        },
-      ],
+    // Drops non-user/assistant roles and injection-screens user turns (see promptGuard.ts).
+    ...prepareHistoryForModel(history).map((turn) => ({
+      role: turn.role,
+      parts: [{ text: turn.text }],
     })),
     {
       role: 'user',

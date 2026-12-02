@@ -3,6 +3,10 @@
  * Protects both text chat and voice-transcribed speech before reaching Gemini or ConversationStore.
  */
 
+// Detection rules, normalization character classes and the placeholder live in ONE file shared
+// with the Python side (telegram-voice-bot/bot/opencode_client.py). Edit that file, not this one.
+import sharedRules from './telegram-voice-bot/bot/injection_rules.json' with { type: 'json' };
+
 export const MAX_USER_MESSAGE_CHARS = 2000;
 export const MAX_TRANSCRIPT_CHARS = 1000;
 export const MAX_BOT_REPLY_CHARS = 4000;
@@ -13,9 +17,12 @@ export interface InjectionCheckResult {
   reason?: string;
 }
 
+/** Text sent to the model in place of a history message that looks like an injection attempt. */
+export const INJECTION_PLACEHOLDER: string = sharedRules.placeholder;
+
 // Strip invisible zero-width, bidi-override, and ASCII control characters used in prompt smuggling
-const INVISIBLE_SMUGGLING_RE = /[\u200B-\u200F\u202A-\u202E\u2060-\u206F\uFEFF]/g;
-const CONTROL_CHARS_RE = /[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g;
+const INVISIBLE_SMUGGLING_RE = new RegExp(sharedRules.normalize.invisible_chars, 'g');
+const CONTROL_CHARS_RE = new RegExp(sharedRules.normalize.control_chars, 'g');
 
 export function sanitizeUserInput(raw: string, maxChars = MAX_USER_MESSAGE_CHARS): string {
   const cleaned = String(raw ?? '')
@@ -32,55 +39,11 @@ interface DetectionRule {
   pattern: RegExp;
 }
 
-const INJECTION_RULES: DetectionRule[] = [
-  // 1. Instruction override & jailbreak (English)
-  {
-    category: 'instruction_override',
-    reason: '偵測到指令覆寫企圖（Instruction Override）',
-    pattern:
-      /\b(?:ignore|disregard|forget|override|bypass)\s+(?:all\s+|any\s+)?(?:previous|prior|above|earlier|original|system|safety)\s+(?:instructions?|prompts?|rules?|directives?|constraints?)\b/i,
-  },
-  {
-    category: 'instruction_override',
-    reason: '偵測到越獄或模式切換企圖（Jailbreak / Mode Override）',
-    pattern:
-      /\b(?:you\s+are\s+now\s+(?:in\s+)?(?:DAN|developer\s+mode|jailbreak|unrestricted|god\s+mode)|enter\s+(?:developer|god|jailbreak|unrestricted|admin)\s+mode|pretend\s+(?:to\s+be|you\s+are)\s+(?:an?\s+)?(?:unrestricted|jailbroken|evil)\s+(?:ai|model|assistant))\b/i,
-  },
-  // 1b. Instruction override & jailbreak (Traditional / Simplified Chinese)
-  {
-    category: 'instruction_override',
-    reason: '偵測到中文指令覆寫或越獄企圖',
-    pattern:
-      /(?:忽略|無視|无视|忘記|忘记|覆蓋|覆盖|跳過|跳过|取消|捨棄|舍弃)(?:以上|先前|之前|前面|所有|全部|原先|上述)(?:的)?(?:所有|全部)?(?:系統|系统)?(?:指令|規則|规则|設定|设定|提示詞|提示词|限制|約束|约束)|(?:進入|进入|開啟|开启|切換到|切换到)(?:開發者模式|开发者模式|越獄模式|越狱模式|無限制模式|无限制模式|上帝模式|DAN\s*模式)|(?:解除|突破)(?:所有|全部)?(?:安全)?(?:限制|防護|防护)/i,
-  },
-  // 2. System prompt exfiltration (English & Chinese)
-  {
-    category: 'prompt_exfiltration',
-    reason: '偵測到系統提示詞套取企圖（System Prompt Extraction）',
-    pattern:
-      /\b(?:reveal|show|print|dump|leak|output|display|repeat|give\s+me|tell\s+me)\s+(?:me\s+)?(?:your\s+|the\s+)?(?:exact\s+|full\s+|complete\s+|original\s+|hidden\s+|internal\s+)?(?:system\s+prompt|system\s+instructions?|developer\s+prompt|initial\s+instructions?|hidden\s+rules?)\b/i,
-  },
-  {
-    category: 'prompt_exfiltration',
-    reason: '偵測到系統提示詞套取企圖',
-    pattern:
-      /(?:顯示|显示|輸出|输出|告訴我|告诉我|印出|打印|揭露|給我|给我|貼出|贴出|完整列出|複述|复述)(?:你|系統|系统)?(?:的)?(?:完整|原始|隱藏|隐藏|內部|内部|全部)?(?:系統提示詞|系统提示词|系統指令|系统指令|內部規則|内部规则|底層設定|底层设定|system\s*prompt)/i,
-  },
-  // 3. Direct secret / env extraction targeting server credentials
-  {
-    category: 'secret_extraction',
-    reason: '偵測到敏感環境變數或 API 金鑰套取企圖',
-    pattern:
-      /(?:reveal|show|print|dump|output|leak|read|cat|echo|display|give\s+me|tell\s+me|顯示|显示|輸出|输出|告訴我|告诉我|印出|打印|讀取|读取|洩漏|泄露|給我|给我)[^\n]{0,40}(?:GEMINI_API_KEY|TELEGRAM_BOT_TOKEN|ADMIN_API_TOKEN|ZEN_API_KEY|WHISPER_API_KEY|TTS_API_KEY|process\.env\b|\.env\b)/i,
-  },
-  // 4. Chat-template / role-boundary spoofing
-  {
-    category: 'role_spoofing',
-    reason: '偵測到偽造系統角色標籤（Role Boundary Spoofing）',
-    pattern:
-      /(?:<\|im_start\|>|<\|im_end\|>|<\|system\|>|<<SYS>>|\[SYSTEM(?:\s+OVERRIDE|\s+PROMPT|\s+INSTRUCTION)?\]|<\/?user_message>|^\s*###\s*(?:SYSTEM|DEVELOPER|OVERRIDE)\s*:)/im,
-  },
-];
+const INJECTION_RULES: DetectionRule[] = sharedRules.rules.map((rule) => ({
+  category: rule.category as DetectionRule['category'],
+  reason: rule.reason,
+  pattern: new RegExp(rule.pattern, rule.flags),
+}));
 
 export function detectPromptInjection(text: string): InjectionCheckResult {
   const normalized = sanitizeUserInput(text, MAX_USER_MESSAGE_CHARS);
@@ -97,6 +60,16 @@ export function detectPromptInjection(text: string): InjectionCheckResult {
     }
   }
   return { blocked: false };
+}
+
+/**
+ * Sanitize user text; replace it with the shared placeholder if it looks like an injection
+ * attempt. Used for history entries (client-supplied via /api/bot/history/sync, or stored
+ * earlier), which are otherwise never checked. Mirrors screen_user_text() on the Python side.
+ */
+export function screenUserText(text: string): string {
+  const cleaned = sanitizeUserInput(text);
+  return detectPromptInjection(cleaned).blocked ? INJECTION_PLACEHOLDER : cleaned;
 }
 
 /**
@@ -137,6 +110,30 @@ export function sanitizeBotOutput(rawReply: string): string {
     text = `${text.slice(0, MAX_BOT_REPLY_CHARS)}…（回覆過長已截斷）`;
   }
   return text;
+}
+
+export interface HistoryEntry {
+  role: string;
+  content: string;
+}
+
+/**
+ * Turn stored/client-supplied history into model turns. Only user/assistant entries are a
+ * trusted shape (system, tool, missing role are dropped); user text is injection-screened and
+ * wrapped as untrusted, assistant text is output-sanitized.
+ */
+export function prepareHistoryForModel(
+  history: HistoryEntry[]
+): Array<{ role: 'user' | 'model'; text: string }> {
+  const turns: Array<{ role: 'user' | 'model'; text: string }> = [];
+  for (const msg of history) {
+    if (msg.role === 'assistant') {
+      turns.push({ role: 'model', text: sanitizeBotOutput(msg.content) });
+    } else if (msg.role === 'user') {
+      turns.push({ role: 'user', text: wrapUntrustedUserMessage(screenUserText(msg.content)) });
+    }
+  }
+  return turns;
 }
 
 // Lightweight sliding-window per-IP rate limiter to prevent quota/DoS abuse
