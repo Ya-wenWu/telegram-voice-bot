@@ -29,6 +29,7 @@ export function render(): string {
 // telegram-voice-bot/bot/injection_rules.json. Do not edit by hand; run \`npm run gen:guard\`.
 
 export const INJECTION_PLACEHOLDER: string = ${JSON.stringify(sharedRules.placeholder)};
+export const ASSISTANT_PLACEHOLDER: string = ${JSON.stringify(sharedRules.assistant_placeholder)};
 
 export const INVISIBLE_SMUGGLING_RE = ${literal(sharedRules.normalize.invisible_chars, 'g')};
 export const CONTROL_CHARS_RE = ${literal(sharedRules.normalize.control_chars, 'g')};

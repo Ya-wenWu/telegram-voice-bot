@@ -7,13 +7,14 @@
 // file shared with the Python side (telegram-voice-bot/bot/injection_rules.json). Edit that
 // file and run `npm run gen:guard`; do not edit promptGuardRules.generated.ts by hand.
 import {
+  ASSISTANT_PLACEHOLDER,
   CONTROL_CHARS_RE,
   INJECTION_PLACEHOLDER,
   INJECTION_RULES,
   INVISIBLE_SMUGGLING_RE,
 } from './promptGuardRules.generated.js';
 
-export { INJECTION_PLACEHOLDER };
+export { ASSISTANT_PLACEHOLDER, INJECTION_PLACEHOLDER };
 
 export const MAX_USER_MESSAGE_CHARS = 2000;
 export const MAX_TRANSCRIPT_CHARS = 1000;
@@ -37,13 +38,13 @@ export function sanitizeUserInput(raw: string, maxChars = MAX_USER_MESSAGE_CHARS
   return cleaned.slice(0, maxChars);
 }
 
-export function detectPromptInjection(text: string): InjectionCheckResult {
-  const normalized = sanitizeUserInput(text, MAX_USER_MESSAGE_CHARS);
-  if (!normalized) {
+/** Match already-sanitized text against the shared rules. */
+function matchInjection(cleaned: string): InjectionCheckResult {
+  if (!cleaned) {
     return { blocked: false };
   }
   for (const rule of INJECTION_RULES) {
-    if (rule.pattern.test(normalized)) {
+    if (rule.pattern.test(cleaned)) {
       return {
         blocked: true,
         category: rule.category,
@@ -54,6 +55,10 @@ export function detectPromptInjection(text: string): InjectionCheckResult {
   return { blocked: false };
 }
 
+export function detectPromptInjection(text: string): InjectionCheckResult {
+  return matchInjection(sanitizeUserInput(text, MAX_USER_MESSAGE_CHARS));
+}
+
 /**
  * Sanitize user text; replace it with the shared placeholder if it looks like an injection
  * attempt. Used for history entries (client-supplied via /api/bot/history/sync, or stored
@@ -61,7 +66,19 @@ export function detectPromptInjection(text: string): InjectionCheckResult {
  */
 export function screenUserText(text: string): string {
   const cleaned = sanitizeUserInput(text);
-  return detectPromptInjection(cleaned).blocked ? INJECTION_PLACEHOLDER : cleaned;
+  return matchInjection(cleaned).blocked ? INJECTION_PLACEHOLDER : cleaned;
+}
+
+/**
+ * Assistant history is client-controllable too (/api/bot/history/sync accepts a `reply`), and a
+ * forged earlier "assistant agreed to break the rules" turn is a classic jailbreak. Redact as
+ * before, then replace the turn if it looks like an injection attempt. The whole string is
+ * inspected (no truncation), so a payload cannot hide beyond the user-message cap.
+ */
+export function screenAssistantText(text: string): string {
+  const out = sanitizeBotOutput(text);
+  const cleaned = sanitizeUserInput(out, out.length);
+  return matchInjection(cleaned).blocked ? ASSISTANT_PLACEHOLDER : out;
 }
 
 /**
@@ -112,7 +129,7 @@ export interface HistoryEntry {
 /**
  * Turn stored/client-supplied history into model turns. Only user/assistant entries are a
  * trusted shape (system, tool, missing role are dropped); user text is injection-screened and
- * wrapped as untrusted, assistant text is output-sanitized.
+ * wrapped as untrusted, assistant text is output-sanitized and injection-screened.
  */
 export function prepareHistoryForModel(
   history: HistoryEntry[]
@@ -120,7 +137,7 @@ export function prepareHistoryForModel(
   const turns: Array<{ role: 'user' | 'model'; text: string }> = [];
   for (const msg of history) {
     if (msg.role === 'assistant') {
-      turns.push({ role: 'model', text: sanitizeBotOutput(msg.content) });
+      turns.push({ role: 'model', text: screenAssistantText(msg.content) });
     } else if (msg.role === 'user') {
       turns.push({ role: 'user', text: wrapUntrustedUserMessage(screenUserText(msg.content)) });
     }
