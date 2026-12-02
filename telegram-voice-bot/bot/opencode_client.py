@@ -42,6 +42,7 @@ _INJECTION_RULES = [
 # Sent to the model instead of text that looks like a prompt-injection attempt. The raw
 # text never reaches the model (neither now nor from stored history on later turns).
 _INJECTION_PLACEHOLDER: str = _SHARED["placeholder"]
+_ASSISTANT_PLACEHOLDER: str = _SHARED["assistant_placeholder"]
 
 
 def sanitize_user_text(text: str, max_len: int = MAX_TEXT_LEN) -> str:
@@ -75,6 +76,17 @@ def screen_user_text(text: str) -> str:
     return cleaned
 
 
+def screen_assistant_text(text: str) -> str:
+    """Stored assistant turns come back as history; replace one that looks like an injection
+    attempt. The whole string is inspected (no truncation), so a payload cannot hide past
+    the length cap. Clean text is returned unchanged."""
+    cleaned = sanitize_user_text(text, max_len=len(text or ""))
+    if _injection_category(cleaned) is not None:
+        logger.warning("Prompt-injection-like assistant history turn filtered")
+        return _ASSISTANT_PLACEHOLDER
+    return text
+
+
 def _endpoint() -> str:
     return f"{ZEN_API_BASE.rstrip('/')}/chat/completions"
 
@@ -98,7 +110,9 @@ def _messages(
             # would re-enter the request on the next turn.
             msgs.append({**item, "content": screen_user_text(item.get("content", ""))})
         elif role == "assistant":
-            msgs.append(item)
+            msgs.append(
+                {**item, "content": screen_assistant_text(item.get("content", ""))}
+            )
         # Any other role (system, tool, missing) is dropped: only user/assistant turns
         # are a trusted shape for stored history.
     msgs.append({"role": "user", "content": screen_user_text(text)})

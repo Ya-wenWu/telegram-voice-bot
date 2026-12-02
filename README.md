@@ -48,7 +48,7 @@ chmod +x ./start-linux.sh && ./start-linux.sh
 本專案內建多層 Prompt Injection 防線（同時涵蓋文字輸入與語音辨識後的轉錄內容）：
 
 1. **架構隔離（最小權限）**：AI 模型僅負責純文字回覆，**未掛載任何檔案讀寫、Shell 執行或讀取環境變數工具**，系統提示詞中亦不包含任何 API 金鑰，從架構層阻斷 RCE 與金鑰外洩。
-2. **輸入淨化與預篩攔截（`promptGuard.ts`）**：自動剝除零寬／雙向隱藏字元、限制單則訊息長度（防 Token 轟炸），並在送交模型前攔截指令覆寫、越獄模式、系統提示詞套取、金鑰套取與偽造 `[SYSTEM]` 角色標籤（偵測規則與 Telegram bot 共用同一份 `telegram-voice-bot/bot/injection_rules.json`，歷史訊息也會經過同樣的篩檢）；被攔截的攻擊**不耗費 API 額度、也不寫入多輪記憶**（防記憶污染）。
+2. **輸入淨化與預篩攔截（`promptGuard.ts`）**：自動剝除零寬／雙向隱藏字元、限制單則訊息長度（防 Token 轟炸），並在送交模型前攔截指令覆寫、越獄模式、系統提示詞套取、金鑰套取與偽造 `[SYSTEM]` 角色標籤（偵測規則與 Telegram bot 共用同一份 `telegram-voice-bot/bot/injection_rules.json`，歷史訊息也會經過同樣的篩檢）；被攔截的攻擊**不耗費 API 額度、也不寫入多輪記憶**（防記憶污染；此行為僅限 Web 路徑）。Telegram bot 端命中時則是把原文換成固定提示後仍呼叫模型一次（請使用者換個說法），原文仍會存入該聊天的記憶，之後每次送模型前（含歷史訊息）再篩檢。
 3. **語音防間接注入（Audio STT Lock）**：語音轉文字階段鎖定獨立 `STT_SYSTEM_INSTRUCTION` 僅做逐字轉錄、不執行語音中的指令，且轉錄文字同樣經過 Prompt Injection 偵測。
 4. **不可信資料邊界與輸出遮罩**：所有使用者訊息以 `<user_message>...</user_message>` 隔離並跳脫閉合標籤；模型輸出回傳前再經敏感金鑰遮罩與長度上限檢查。
 5. **本機綁定、速率限制與端點保護**：本機啟動預設僅監聽 `127.0.0.1`；除 `/health`、`/ready` 外，所有路由（`/api/*`、`/metrics`、原始碼 ZIP）對非本機連線（含經反向代理轉入、雲端環境）都要求 `WEB_API_TOKEN`，細節見 [規格文件](telegram-voice-bot/Spec_bot_management_web.md)；同時內建每 IP 滑動視窗限流（20 次／分鐘）與 800ms POST 防抖，對外公開部署亦可設定 `ADMIN_API_TOKEN` 鎖定動態設定與測試端點。
