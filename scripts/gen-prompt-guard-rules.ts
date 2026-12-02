@@ -11,7 +11,7 @@
 import fs from 'node:fs';
 import sharedRules from '../telegram-voice-bot/bot/injection_rules.json' with { type: 'json' };
 
-const OUT_URL = new URL('../promptGuardRules.generated.ts', import.meta.url);
+// Paths are literal at each call on purpose (run via npm scripts, i.e. from the repo root).
 
 /** Render `pattern`/`flags` as a regex literal, escaping any bare `/`. */
 function literal(pattern: string, flags: string): string {
@@ -46,7 +46,12 @@ ${rules}
 const check = process.argv.includes('--check');
 const next = render();
 if (check) {
-  const current = fs.existsSync(OUT_URL) ? fs.readFileSync(OUT_URL, 'utf8') : '';
+  let current = '';
+  try {
+    current = fs.readFileSync('promptGuardRules.generated.ts', 'utf8');
+  } catch {
+    // missing file counts as out of date
+  }
   if (current !== next) {
     console.error(
       'promptGuardRules.generated.ts is out of date with injection_rules.json. Run: npm run gen:guard'
@@ -55,6 +60,6 @@ if (check) {
   }
   console.log('promptGuardRules.generated.ts is up to date');
 } else {
-  fs.writeFileSync(OUT_URL, next);
+  fs.writeFileSync('promptGuardRules.generated.ts', next);
   console.log('wrote promptGuardRules.generated.ts');
 }
