@@ -18,7 +18,9 @@ import {
 import { assertRuleFlags, regexLiteral } from './regex-literal.ts';
 
 let failures = 0;
+let total = 0;
 function check(name: string, fn: () => void): void {
+  total += 1;
   try {
     fn();
   } catch (err) {
@@ -96,13 +98,18 @@ check('regexLiteral escapes bare slashes and keeps escape pairs intact', () => {
   assert.equal(regexLiteral('a\\\\/b', ''), '/a\\\\\\/b/'); // escaped backslash, then a bare slash
   assert.equal(regexLiteral('[/]', 'm'), '/[\\/]/m');
 });
+check('regexLiteral rejects raw line terminators (would emit an invalid literal)', () => {
+  for (const bad of ['a\nb', 'a\rb', 'a\u2028b', 'a\u2029b']) {
+    assert.throws(() => regexLiteral(bad, ''));
+  }
+  assert.equal(regexLiteral('a\\nb', ''), '/a\\nb/'); // the two-char escape \\n is fine
+});
 check('rule flags other than i/m are rejected', () => {
   assertRuleFlags('im');
   assert.throws(() => assertRuleFlags('g'));
   assert.throws(() => assertRuleFlags('iy'));
 });
 
-const total = sharedRules.cases.block.length + sharedRules.cases.allow.length + 9;
 if (failures > 0) {
   console.error(`${failures} of ${total} checks failed`);
   process.exit(1);

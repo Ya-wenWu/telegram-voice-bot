@@ -14,6 +14,10 @@ export function assertRuleFlags(flags: string): void {
 
 /** Render `pattern`/`flags` as a regex literal, escaping every `/` that is not already escaped. */
 export function regexLiteral(pattern: string, flags: string): string {
+  // A raw line terminator inside a regex literal is a syntax error; rules must use \n etc.
+  if (/[\n\r\u2028\u2029]/.test(pattern)) {
+    throw new Error('Pattern contains a raw line terminator; write it as an escape (\\n)');
+  }
   let out = '';
   for (let i = 0; i < pattern.length; i += 1) {
     const ch = pattern[i];
