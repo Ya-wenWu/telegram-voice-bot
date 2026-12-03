@@ -5,8 +5,9 @@ import logging
 import time
 from dataclasses import dataclass
 
-from bridge_lib.botstate import save_state
+from bridge_lib.botstate import parse_allowed_ids, save_state
 from bridge_lib.compat import ACTIVE_PROFILE
+from bridge_lib.masking import MASK, masked_count
 
 
 def log_lines(buf: io.StringIO) -> list[str]:
@@ -54,7 +55,7 @@ def _status_reply(ctx: PrepareContext, turns_count: int) -> str:
         f"• 部署模式：{ACTIVE_PROFILE.tier}（可用 RAM {ACTIVE_PROFILE.resources.effective_available_ram_mb} MB，上限 {ACTIVE_PROFILE.max_bots} 個 Bot）\n"
         f"• TTS 引擎：{config['TTS_PROVIDER']}（{config['TTS_VOICE']}）\n"
         f"• 對話記憶：目前 {turns_count} / {config['CONVERSATION_MAX_TURNS']} 輪\n"
-        f"• 白名單：{config['ALLOWED_USER_IDS']}\n"
+        f"• 白名單：{masked_count(parse_allowed_ids(config['ALLOWED_USER_IDS']))}\n"
         f"• 每日配額上限：{config['DAILY_REQUEST_LIMIT']} 次（Redis fail-open 保護已啟用）"
     )
 
@@ -83,18 +84,14 @@ def _handle_reset(ctx: PrepareContext) -> dict:
     ctx.state["turns"].pop(ctx.storage_key, None)
     ctx.state["chat_days"].pop(ctx.storage_key, None)
     save_state(ctx.state)
-    ctx.log.info(
-        "Cleared conversation memory for bot=%s chat_id=%s", ctx.bot_id, ctx.chat_id
-    )
+    ctx.log.info("Cleared conversation memory for bot=%s chat_id=%s", ctx.bot_id, MASK)
     return _handled_response(
         ctx, "已清除目前的對話記憶，我們可以重新開始新的話題！", []
     )
 
 
 def _handle_static_command(ctx: PrepareContext, name: str, reply: str) -> dict:
-    ctx.log.info(
-        "Executed /%s command for bot=%s chat_id=%s", name, ctx.bot_id, ctx.chat_id
-    )
+    ctx.log.info("Executed /%s command for bot=%s chat_id=%s", name, ctx.bot_id, MASK)
     save_state(ctx.state)
     return _handled_response(ctx, reply, ctx.state["chats"].get(ctx.storage_key, []))
 
@@ -104,7 +101,7 @@ def _handle_status(ctx: PrepareContext) -> dict:
     ctx.log.info(
         "Executed /status command for bot=%s chat_id=%s (turns=%d)",
         ctx.bot_id,
-        ctx.chat_id,
+        MASK,
         turns_count,
     )
     save_state(ctx.state)
