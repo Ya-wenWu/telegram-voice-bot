@@ -45,9 +45,14 @@ _INJECTION_PLACEHOLDER: str = _SHARED["placeholder"]
 _ASSISTANT_PLACEHOLDER: str = _SHARED["assistant_placeholder"]
 
 
+def _as_text(value: object) -> str:
+    """History entries come from stores/clients; anything that is not a string counts as empty."""
+    return value if isinstance(value, str) else ""
+
+
 def sanitize_user_text(text: str, max_len: int = MAX_TEXT_LEN) -> str:
     """Strip invisible/control smuggling characters and enforce length cap."""
-    cleaned = _INVISIBLE_CHARS_RE.sub("", text or "")
+    cleaned = _INVISIBLE_CHARS_RE.sub("", _as_text(text))
     cleaned = _CONTROL_CHARS_RE.sub("", cleaned).strip()
     return cleaned[:max_len]
 
@@ -58,11 +63,6 @@ def _injection_category(cleaned: str) -> str | None:
         if pattern.search(cleaned):
             return category
     return None
-
-
-def is_prompt_injection(text: str) -> bool:
-    """Detect high-confidence prompt-injection or system-prompt extraction attempts."""
-    return _injection_category(sanitize_user_text(text)) is not None
 
 
 def screen_user_text(text: str) -> str:
@@ -79,12 +79,13 @@ def screen_user_text(text: str) -> str:
 def screen_assistant_text(text: str) -> str:
     """Stored assistant turns come back as history; replace one that looks like an injection
     attempt. Everything that would be sent is inspected (the user-message length cap is not
-    applied), so a payload cannot hide past it. Clean text is returned unchanged."""
-    cleaned = sanitize_user_text(text, max_len=len(text or ""))
+    applied), so a payload cannot hide past it. Clean text is returned sanitized, like the
+    web side."""
+    cleaned = sanitize_user_text(text, max_len=len(_as_text(text)))
     if _injection_category(cleaned) is not None:
         logger.warning("Prompt-injection-like assistant history turn filtered")
         return _ASSISTANT_PLACEHOLDER
-    return text
+    return cleaned
 
 
 def _endpoint() -> str:
