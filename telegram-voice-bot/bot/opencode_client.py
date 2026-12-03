@@ -79,8 +79,8 @@ def screen_user_text(text: str) -> str:
 def screen_assistant_text(text: str) -> str:
     """Stored assistant turns come back as history; replace one that looks like an injection
     attempt. Everything that would be sent is inspected (the user-message length cap is not
-    applied), so a payload cannot hide past it. Clean text is returned sanitized, like the
-    web side."""
+    applied), so a payload cannot hide past it. Clean text is returned sanitized (invisible
+    and control characters removed); the web side does the same after its secret redaction."""
     cleaned = sanitize_user_text(text, max_len=len(_as_text(text)))
     if _injection_category(cleaned) is not None:
         logger.warning("Prompt-injection-like assistant history turn filtered")

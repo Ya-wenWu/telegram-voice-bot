@@ -79,7 +79,8 @@ export function screenUserText(text: string): string {
 export function screenAssistantText(text: string): string {
   const out = sanitizeBotOutput(text);
   const cleaned = sanitizeUserInput(out, out.length);
-  return matchInjection(cleaned).blocked ? ASSISTANT_PLACEHOLDER : out;
+  // Clean text is returned sanitized too (invisible/control characters removed), same as Python.
+  return matchInjection(cleaned).blocked ? ASSISTANT_PLACEHOLDER : cleaned;
 }
 
 /**
