@@ -19,6 +19,7 @@ from bridge_lib.compat import (
     check_daily_quota,
     close_redis,
 )
+from bridge_lib.masking import MASK, masked_count
 from bridge_lib.slash_commands import PrepareContext, log_lines, slash_command_response
 from bridge_lib.voice import (
     LOG_REDACTION_SAMPLE,
@@ -148,22 +149,23 @@ async def cmd_check_access(payload: dict) -> dict:
     state = load_state()
     bot_id, config = _resolve_bot_config(state, str(payload.get("botId", "default")))
     user_id = int(payload.get("userId", 123456))
-    chat_id = str(payload.get("chatId", user_id))
 
     state["req_counter"] += 1
     req_id = str(state["req_counter"])
     log, buf = setup_capture_logger(req_id, [LOG_REDACTION_SAMPLE])
 
     log.info(
-        "Incoming voice upload (bot=%s) from user_id=%d chat_id=%s",
+        "Incoming voice upload (bot=%s) from user_id=%s chat_id=%s",
         bot_id,
-        user_id,
-        chat_id,
+        MASK,
+        MASK,
     )
     allowed_ids = parse_allowed_ids(config["ALLOWED_USER_IDS"])
     if user_id not in allowed_ids:
         log.warning(
-            "Rejected unauthorized user_id=%d (allowlist=%s)", user_id, allowed_ids
+            "Rejected unauthorized user_id=%s (allowlist=%s)",
+            MASK,
+            masked_count(allowed_ids),
         )
         save_state(state)
         return {
@@ -209,17 +211,19 @@ async def cmd_prepare(payload: dict) -> dict:
 
     if not existing_req_id:
         log.info(
-            "Incoming web message (bot=%s) from user_id=%d chat_id=%s is_voice=%s",
+            "Incoming web message (bot=%s) from user_id=%s chat_id=%s is_voice=%s",
             bot_id,
-            user_id,
-            chat_id,
+            MASK,
+            MASK,
             is_voice,
         )
 
     allowed_ids = parse_allowed_ids(config["ALLOWED_USER_IDS"])
     if user_id not in allowed_ids:
         log.warning(
-            "Rejected unauthorized user_id=%d (allowlist=%s)", user_id, allowed_ids
+            "Rejected unauthorized user_id=%s (allowlist=%s)",
+            MASK,
+            masked_count(allowed_ids),
         )
         save_state(state)
         return {

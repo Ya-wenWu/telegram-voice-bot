@@ -113,7 +113,8 @@ class TestSlashCommands:
         reply = prepare(bridge_env, "/status")["reply"]
         assert "Web Voice Bot (default) 運行中" in reply
         assert "對話記憶：目前 0 / 5 輪" in reply
-        assert "白名單：123456" in reply
+        assert "白名單：****（共 1 個）" in reply
+        assert "123456" not in reply
 
     def test_reset_clears_memory(self, bridge_env):
         bridge_env(
@@ -173,3 +174,52 @@ class TestStateCommands:
     def test_sync_history_requires_list(self, bridge_env):
         _, result = bridge_env("sync_history", {"turns": "x"})
         assert result == {"ok": False, "error": "turns must be a list"}
+
+
+class TestSensitiveOutputIsMasked:
+    """The allowlist and user/chat identifiers must never appear in replies or returned logs."""
+
+    ALLOWLIST = "135791,246802"
+
+    @pytest.fixture
+    def configured(self, bridge_env):
+        _, result = bridge_env("config", {"ALLOWED_USER_IDS": self.ALLOWLIST})
+        assert result["ok"] is True
+        return bridge_env
+
+    def test_status_masks_the_allowlist(self, configured):
+        result = prepare(configured, "/status", userId=135791, chatId="chat-secret-77")
+        reply = result["reply"]
+        assert "白名單：****（共 2 個）" in reply
+        for secret in ("135791", "246802"):
+            assert secret not in reply
+        assert "135791" not in json.dumps(
+            result
+        ) and "chat-secret-77" not in json.dumps(result)
+
+    @pytest.mark.parametrize("cmd", ["prepare", "check_access"])
+    def test_rejection_does_not_leak_allowlist_or_ids(self, configured, cmd):
+        _, result = configured(
+            cmd, {"userId": 987654, "chatId": "chat-secret-77", "text": "hi"}
+        )
+        assert result["rejected"] is True
+        dumped = json.dumps(result)
+        for secret in ("135791", "246802", "987654", "chat-secret-77"):
+            assert secret not in dumped
+        assert any("allowlist=****（共 2 個）" in line for line in result["logs"])
+
+    @pytest.mark.parametrize("text", ["/status", "/reset", "/start"])
+    def test_slash_command_logs_do_not_contain_ids(self, configured, text):
+        result = prepare(configured, text, userId=135791, chatId="chat-secret-77")
+        dumped = json.dumps(result)
+        assert "chat-secret-77" not in dumped and "135791" not in dumped
+        assert any("chat_id=****" in line for line in result["logs"])
+
+    def test_masked_count_hides_content_and_length(self, bridge_env):
+        from bridge_lib.masking import MASK, masked_count
+
+        assert masked_count([123456, 7]) == f"{MASK}（共 2 個）"
+        assert masked_count([]) == f"{MASK}（共 0 個）"
+        assert "123456" not in masked_count([123456])
+        # same output for different values/lengths: nothing about the content leaks
+        assert masked_count([1]) == masked_count([999999999999])
