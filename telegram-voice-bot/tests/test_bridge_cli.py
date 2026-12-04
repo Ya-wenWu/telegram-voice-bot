@@ -215,6 +215,22 @@ class TestSensitiveOutputIsMasked:
         assert "chat-secret-77" not in dumped and "135791" not in dumped
         assert any("chat_id=****" in line for line in result["logs"])
 
+    def test_normal_prepare_response_does_not_carry_allowlist(self, configured):
+        """The quota-exhausted branch in server.ts spreads the whole prepare result to the client."""
+        result = prepare(configured, "你好", userId=135791, chatId="chat-secret-77")
+        assert result["ok"] is True and result["handled"] is False
+        dumped = json.dumps(result)
+        for secret in ("135791", "246802", "ALLOWED_USER_IDS"):
+            assert secret not in dumped
+        assert "chat-secret-77" not in dumped
+
+    def test_history_response_does_not_echo_chat_id(self, configured):
+        _, result = configured(
+            "history", {"botId": "default", "chatId": "chat-secret-77"}
+        )
+        assert result["ok"] is True
+        assert "chat-secret-77" not in json.dumps(result)
+
     def test_masked_count_hides_content_and_length(self, bridge_env):
         from bridge_lib.masking import MASK, masked_count
 
