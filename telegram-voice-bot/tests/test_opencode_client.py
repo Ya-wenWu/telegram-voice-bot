@@ -327,6 +327,37 @@ class TestSharedInjectionRules:
         assert oc_mod.sanitize_user_text("a\x00b\x07c\x7fd\x85e\te\nf") == "abcde\te\nf"
 
 
+class TestRulesFileLoading:
+    """A missing or broken rule file must stop startup with a clear message, never fall back
+    to "no rules" (that would silently turn the injection guard off)."""
+
+    def test_missing_file_gives_a_clear_error(self, tmp_path):
+        missing = tmp_path / "injection_rules.json"
+        with pytest.raises(
+            RuntimeError, match=r"injection_rules\.json.*Refusing to start"
+        ):
+            oc_mod._load_shared_rules(missing)
+
+    def test_invalid_json_gives_a_clear_error(self, tmp_path):
+        broken = tmp_path / "injection_rules.json"
+        broken.write_text("{not json", encoding="utf-8")
+        with pytest.raises(RuntimeError, match="Refusing to start"):
+            oc_mod._load_shared_rules(broken)
+
+    def test_missing_required_key_names_the_key(self, tmp_path):
+        partial = tmp_path / "injection_rules.json"
+        partial.write_text(json.dumps({"normalize": {}, "rules": []}), encoding="utf-8")
+        with pytest.raises(
+            RuntimeError,
+            match="assistant_placeholder.*placeholder|placeholder.*assistant_placeholder",
+        ):
+            oc_mod._load_shared_rules(partial)
+
+    def test_shipped_file_loads(self):
+        data = oc_mod._load_shared_rules(oc_mod._RULES_PATH)
+        assert data["rules"] and data["placeholder"]
+
+
 class TestPromptInjectionEnforcement:
     """Screening must actually gate what reaches the LLM."""
 
