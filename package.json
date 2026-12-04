@@ -1,0 +1,50 @@
+{
+  "name": "react-example",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "tsx server.ts",
+    "start": "node server.ts",
+    "build": "vite build",
+    "preview": "vite preview",
+    "doctor": "node scripts/doctor.mjs",
+    "clean": "node -e \"import('fs').then(fs=>{fs.rmSync('dist',{recursive:true,force:true});fs.rmSync('server.js',{force:true});})\"",
+    "lint": "tsc --noEmit",
+    "gen:guard": "tsx scripts/gen-prompt-guard-rules.ts",
+    "test:guard": "tsx scripts/gen-prompt-guard-rules.ts --check && tsx scripts/check-prompt-guard.ts"
+  },
+  "dependencies": {
+    "@google/genai": "3.6.1",
+    "@tailwindcss/vite": "4.3.5",
+    "@vitejs/plugin-react": "6.3.0",
+    "dotenv": "17.4.2",
+    "express": "4.22.3",
+    "firebase": "13.4.0",
+    "jspdf": "4.2.1",
+    "jszip": "3.10.2",
+    "lucide-react": "0.546.0",
+    "motion": "12.43.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "recharts": "3.11.1",
+    "vite": "8.3.8"
+  },
+  "devDependencies": {
+    "@types/express": "4.17.25",
+    "@types/node": "22.20.5",
+    "@types/react": "19.3.0",
+    "@types/react-dom": "19.3.0",
+    "autoprefixer": "10.7.0",
+    "esbuild": "0.28.2",
+    "tailwindcss": "4.3.5",
+    "tsx": "4.23.15",
+    "typescript": "7.0.2"
+  },
+  "allowScripts": {
+    "esbuild@0.28.2": true
+  },
+  "overrides": {
+    "@grpc/grpc-js": "1.14.7"
+  }
+}
