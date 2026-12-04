@@ -53,8 +53,9 @@ fi
 
 # 5. Install Node.js dependencies
 if [ ! -d "node_modules" ]; then
-  echo "正在安裝 Node.js 依賴 (npm install)..."
-  npm install
+  echo "正在安裝 Node.js 依賴 (npm ci --ignore-scripts)..."
+  npm ci --ignore-scripts
+  npm rebuild esbuild
 fi
 
 # 6. Create Python venv & install dependencies
@@ -63,7 +64,7 @@ if [ ! -x "$VENV_PY" ]; then
   echo "正在建立 Python 虛擬環境並安裝依賴..."
   python3 -m venv telegram-voice-bot/.venv
   "$VENV_PY" -m pip install --upgrade pip
-  "$VENV_PY" -m pip install -r telegram-voice-bot/requirements-dev.txt
+  "$VENV_PY" -m pip install --require-hashes -r telegram-voice-bot/requirements-dev.lock
 fi
 
 # 7. Foolproof .env & GEMINI_API_KEY setup (masked input + chmod 600)

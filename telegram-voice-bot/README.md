@@ -38,7 +38,7 @@ git clone https://github.com/Ya-wenWu/telegram-voice-bot.git
 cd telegram-voice-bot
 python3 -m venv .venv
 source .venv/bin/activate
-pip install -r requirements.txt
+pip install --require-hashes -r requirements.lock
 ```
 
 Copy `.env.example` to `.env` and fill in your values:
@@ -146,7 +146,7 @@ bot/retry.py
 ```bash
 # Install dev tools (pytest, ruff, mypy)
 source .venv/bin/activate
-pip install -r requirements-dev.txt
+pip install --require-hashes -r requirements-dev.lock
 
 # Run tests
 pytest

@@ -1,0 +1,6 @@
+{
+  "packages": [
+    { "name": "axios", "versions": ["1.14.1", "0.30.4"], "note": "npm account takeover March 2026, postinstall RAT" },
+    { "name": "plain-crypto-js", "versions": ["*"], "note": "malicious dependency injected into axios 1.14.1 / 0.30.4" }
+  ]
+}
