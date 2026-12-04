@@ -49,7 +49,7 @@ if ((Test-Path ".git") -and (Get-Command git -ErrorAction SilentlyContinue)) {
 
 # 5. Install Node.js dependencies
 if (-not (Test-Path "node_modules")) {
-    Write-Host "正在安裝 Node.js 依賴 (npm ci --ignore-scripts)..." -ForegroundColor Yellow
+    Write-Output "正在安裝 Node.js 依賴 (npm ci --ignore-scripts)..."
     npm ci --ignore-scripts
     npm rebuild esbuild
 }
