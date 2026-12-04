@@ -5,7 +5,7 @@ cd "$(dirname "$0")"
 
 if [ ! -x .venv/bin/python ]; then
     echo "error: .venv not found. Create it first:" >&2
-    echo "  python3 -m venv .venv && .venv/bin/pip install -r requirements.txt" >&2
+    echo "  python3 -m venv .venv && .venv/bin/pip install --require-hashes -r requirements.lock" >&2
     exit 1
 fi
 
