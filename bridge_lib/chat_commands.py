@@ -42,7 +42,6 @@ def cmd_history(payload: dict) -> dict:
     return {
         "ok": True,
         "botId": bot_id,
-        "chatId": chat_id,
         "dayKey": day_key,
         "maxDailyTurns": MAX_DAILY_ROUND_TRIPS,
         "history": history,
@@ -120,7 +119,6 @@ def cmd_sync_history(payload: dict) -> dict:
     return {
         "ok": True,
         "botId": bot_id,
-        "chatId": chat_id,
         "dayKey": day_key,
         "syncedTurns": len(bounded_turns),
         "historyMessages": len(state["chats"][storage_key]),
@@ -266,7 +264,6 @@ async def cmd_prepare(payload: dict) -> dict:
         "botId": bot_id,
         "reqId": req_id,
         "history": history,
-        "config": config,
         "quotaAllowed": quota_allowed,
         "preLogs": pre_logs + log_lines(buf),
     }
