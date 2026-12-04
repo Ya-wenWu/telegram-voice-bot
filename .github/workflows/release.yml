@@ -21,7 +21,7 @@ jobs:
       - name: Generate SBOM
         run: |
           python -m venv .sbom-env
-          .sbom-env/bin/pip install -r telegram-voice-bot/requirements.txt
+          .sbom-env/bin/pip install --require-hashes -r telegram-voice-bot/requirements.lock
           python -m pip install cyclonedx-bom==7.2.1
           cyclonedx-py environment --of JSON -o sbom.json .sbom-env
 

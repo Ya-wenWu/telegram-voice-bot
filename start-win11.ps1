@@ -49,8 +49,9 @@ if ((Test-Path ".git") -and (Get-Command git -ErrorAction SilentlyContinue)) {
 
 # 5. Install Node.js dependencies
 if (-not (Test-Path "node_modules")) {
-    Write-Host "正在安裝 Node.js 依賴 (npm install)..." -ForegroundColor Yellow
-    npm install
+    Write-Host "正在安裝 Node.js 依賴 (npm ci --ignore-scripts)..." -ForegroundColor Yellow
+    npm ci --ignore-scripts
+    npm rebuild esbuild
 }
 
 # 6. Create Python venv & install dependencies
@@ -59,7 +60,7 @@ if (-not (Test-Path $venvPy)) {
     Write-Host "正在建立 Python 虛擬環境並安裝依賴..." -ForegroundColor Yellow
     python -m venv telegram-voice-bot\.venv
     & $venvPy -m pip install --upgrade pip
-    & $venvPy -m pip install -r telegram-voice-bot\requirements-dev.txt
+    & $venvPy -m pip install --require-hashes -r telegram-voice-bot\requirements-dev.lock
 }
 
 # 7. Foolproof .env & GEMINI_API_KEY setup (masked input, never echoes key)
