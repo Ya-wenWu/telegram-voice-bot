@@ -23,7 +23,33 @@ MAX_TEXT_LEN = 8000
 # Detection rules, normalization character classes and the placeholder come from ONE file that
 # the web side (promptGuard.ts) also reads, so both surfaces always agree. Edit that file.
 _RULES_PATH = Path(__file__).with_name("injection_rules.json")
-_SHARED = json.loads(_RULES_PATH.read_text(encoding="utf-8"))
+_REQUIRED_RULE_KEYS = ("normalize", "rules", "placeholder", "assistant_placeholder")
+
+
+def _load_shared_rules(path: Path) -> dict:
+    """Load the shared rule file. Fail loudly: running without the rules would silently turn
+    the injection guard off, so a missing or broken file stops startup with a clear message."""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise RuntimeError(
+            f"Cannot load prompt-injection rules from {path}: {exc}. "
+            "The file ships with the bot; restore it. Refusing to start without it."
+        ) from exc
+    missing = [
+        key
+        for key in _REQUIRED_RULE_KEYS
+        if not isinstance(data, dict) or key not in data
+    ]
+    if missing:
+        raise RuntimeError(
+            f"Prompt-injection rules file {path} is missing required keys: {', '.join(missing)}. "
+            "Refusing to start without them."
+        )
+    return data
+
+
+_SHARED = _load_shared_rules(_RULES_PATH)
 _FLAGS = {"i": re.IGNORECASE, "m": re.MULTILINE}
 
 _INVISIBLE_CHARS_RE = re.compile(_SHARED["normalize"]["invisible_chars"])
