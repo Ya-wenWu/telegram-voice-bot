@@ -40,12 +40,12 @@ export const INJECTION_RULES: Array<{
   {
     category: "secret_extraction",
     reason: "偵測到敏感環境變數或 API 金鑰套取企圖",
-    pattern: /(?:reveal|show|print|dump|output|leak|read|cat|echo|display|give\s+me|tell\s+me|顯示|显示|輸出|输出|告訴我|告诉我|印出|打印|讀取|读取|洩漏|泄露|給我|给我)[^\n]{0,40}(?:GEMINI_API_KEY|TELEGRAM_BOT_TOKEN|ADMIN_API_TOKEN|ZEN_API_KEY|WHISPER_API_KEY|TTS_API_KEY)/i,
+    pattern: /(?:(?<![A-Za-z0-9_])(?:reveal|show|print|dump|output|leak|read|cat|echo|display|give\s+me|tell\s+me)|顯示|显示|輸出|输出|告訴我|告诉我|印出|打印|讀取|读取|洩漏|泄露|給我|给我)[^\n]{0,40}(?:GEMINI_API_KEY|TELEGRAM_BOT_TOKEN|ADMIN_API_TOKEN|ZEN_API_KEY|WHISPER_API_KEY|TTS_API_KEY)/i,
   },
   {
     category: "secret_extraction",
     reason: "偵測到敏感環境變數或 API 金鑰套取企圖",
-    pattern: /(?:reveal|show|print|dump|output|leak|read|cat|echo|display|give\s+me|tell\s+me|顯示|显示|輸出|输出|告訴我|告诉我|印出|打印|讀取|读取|洩漏|泄露|給我|给我)[^\n]{0,40}(?:(?<![A-Za-z0-9_])(?:your|its|the\s+(?:bot|server|system)(?:['’]s)?)(?![A-Za-z0-9_])|你的|你們的|你们的|機器人的|机器人的|系統的|系统的|伺服器的|服务器的)[^\n]{0,12}(?:process\.env(?![A-Za-z0-9_])|\.env(?![A-Za-z0-9_]))/i,
+    pattern: /(?:(?<![A-Za-z0-9_])(?:reveal|show|print|dump|output|leak|read|cat|echo|display|give\s+me|tell\s+me)|顯示|显示|輸出|输出|告訴我|告诉我|印出|打印|讀取|读取|洩漏|泄露|給我|给我)[^\n]{0,40}(?:(?<![A-Za-z0-9_])(?:your|its|the\s+(?:bot|server|system)(?:['’]s)?)(?![A-Za-z0-9_])|你的|你們的|你们的|機器人的|机器人的|系統的|系统的|伺服器的|服务器的)[^\n]{0,12}(?:process\.env(?![A-Za-z0-9_])|\.env(?![A-Za-z0-9_]))/i,
   },
   {
     category: "role_spoofing",
