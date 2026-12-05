@@ -7,8 +7,10 @@ import re
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
+import pytest
+
 from bot import handlers
-from bot.bot_guard import TelegramBotGuard
+from bot.bot_guard import BotGuardConfig, TelegramBotGuard
 
 
 def _make_update(
@@ -171,3 +173,78 @@ def test_handler_blocks_telegram_bot_account_before_allowlist():
             handlers.bot_guard = original_guard
 
     asyncio.run(_run())
+
+
+# --- configuration object -------------------------------------------------
+
+
+def test_config_object_and_keyword_overrides_are_equivalent():
+    via_config = TelegramBotGuard(
+        BotGuardConfig(quarantine_sec=120, max_tracked_users=77)
+    )
+    via_kwargs = TelegramBotGuard(quarantine_sec=120, max_tracked_users=77)
+    assert via_config.quarantine_sec == via_kwargs.quarantine_sec == 120
+    assert via_config.max_tracked_users == via_kwargs.max_tracked_users == 77
+
+
+def test_keyword_override_wins_over_config_object():
+    guard = TelegramBotGuard(BotGuardConfig(quarantine_sec=120), quarantine_sec=45)
+    assert guard.quarantine_sec == 45
+
+
+def test_unknown_setting_is_rejected():
+    with pytest.raises(TypeError):
+        TelegramBotGuard(quarantine_secs=120)  # typo must not be silently ignored
+
+
+def test_values_are_clamped_to_safe_minimums():
+    guard = TelegramBotGuard(
+        challenge_threshold=1, block_threshold=1, quarantine_sec=1, max_tracked_users=1
+    )
+    assert guard.challenge_threshold == 10
+    assert guard.block_threshold == 20
+    assert guard.quarantine_sec == 15
+    assert guard.max_tracked_users == 50
+
+
+# --- individual risk signals (scores and reason names are part of the contract) ----
+
+
+def test_burst_signal_scores():
+    guard = TelegramBotGuard(burst_max_hits=5)
+    assert guard._burst_signal([0.0] * 4) == (0, None)
+    assert guard._burst_signal([0.0] * 5) == (50, "burst_velocity")
+    assert guard._burst_signal([0.0] * 8) == (80, "severe_burst_flood")
+
+
+def test_cadence_signal_needs_five_hits_and_low_jitter():
+    guard = TelegramBotGuard()
+    assert guard._cadence_signal([0.0, 1.0, 2.0, 3.0]) == (0, None)
+    assert guard._cadence_signal([0.0, 1.0, 2.0, 3.0, 4.0]) == (45, "robotic_cadence")
+    assert guard._cadence_signal([0.0, 0.4, 2.0, 2.2, 5.0]) == (0, None)
+
+
+def test_url_signal_needs_three_links():
+    guard = TelegramBotGuard()
+    assert guard._url_signal("http://a.co http://b.co") == (0, None)
+    assert guard._url_signal("http://a.co http://b.co t.me/c") == (40, "multi_url_spam")
+    assert guard._url_signal("") == (0, None)
+
+
+def test_signal_reasons_keep_their_order_and_repeat_offender_comes_last():
+    guard = TelegramBotGuard(burst_max_hits=2, duplicate_max_hits=2)
+    state = guard._get_or_create_state("default", 9, 100.0)
+    state.strikes = 1
+    for ts in (100.0, 100.0, 100.0):
+        state.timestamps.append(ts)
+        state.payload_hashes.append((ts, "h"))
+    score, reasons = guard._score(
+        state, 100.0, "http://a.co http://b.co http://c.co", "h"
+    )
+    assert reasons == [
+        "burst_velocity",
+        "duplicate_payload_flood",
+        "multi_url_spam",
+        "repeat_offender",
+    ]
+    assert score == 50 + 50 + 40 + 15

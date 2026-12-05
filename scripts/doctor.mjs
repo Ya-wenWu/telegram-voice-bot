@@ -48,7 +48,8 @@ function runCmd(cmd, args, cwd = ROOT) {
 }
 
 function parseEnvFile(filePath) {
-  const result = {};
+  // Null-prototype object: keys come from a user-editable .env, so `__proto__=x` must stay a plain key.
+  const result = Object.create(null);
   // eslint-disable-next-line security/detect-non-literal-fs-filename -- local CLI diagnostics; paths are repo-relative constants or the user's own .env
   if (!fs.existsSync(filePath)) return result;
   // eslint-disable-next-line security/detect-non-literal-fs-filename -- local CLI diagnostics; paths are repo-relative constants or the user's own .env

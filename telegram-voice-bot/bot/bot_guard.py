@@ -22,7 +22,7 @@ import secrets
 import statistics
 import time
 from collections import OrderedDict, deque
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Any
 
 from bot.observability import metrics
@@ -67,35 +67,44 @@ class _UserBehaviorState:
     last_seen: float = 0.0
 
 
+@dataclass(frozen=True)
+class BotGuardConfig:
+    """Tunable thresholds. Values are clamped to safe minimums by ``TelegramBotGuard``."""
+
+    enabled: bool = True
+    challenge_threshold: int = 50
+    block_threshold: int = 80
+    quarantine_sec: int = 180
+    challenge_ttl_sec: int = 180
+    verified_ttl_sec: int = 1800
+    burst_window_sec: float = 12.0
+    burst_max_hits: int = 5
+    duplicate_window_sec: float = 30.0
+    duplicate_max_hits: int = 3
+    max_tracked_users: int = 1000
+
+
 class TelegramBotGuard:
     """Bounded in-memory anti-malicious-bot classifier & challenge manager."""
 
-    def __init__(
-        self,
-        *,
-        enabled: bool = True,
-        challenge_threshold: int = 50,
-        block_threshold: int = 80,
-        quarantine_sec: int = 180,
-        challenge_ttl_sec: int = 180,
-        verified_ttl_sec: int = 1800,
-        burst_window_sec: float = 12.0,
-        burst_max_hits: int = 5,
-        duplicate_window_sec: float = 30.0,
-        duplicate_max_hits: int = 3,
-        max_tracked_users: int = 1000,
-    ) -> None:
-        self.enabled = enabled
-        self.challenge_threshold = max(10, challenge_threshold)
-        self.block_threshold = max(self.challenge_threshold + 10, block_threshold)
-        self.quarantine_sec = max(15, quarantine_sec)
-        self.challenge_ttl_sec = max(30, challenge_ttl_sec)
-        self.verified_ttl_sec = max(60, verified_ttl_sec)
-        self.burst_window_sec = max(2.0, burst_window_sec)
-        self.burst_max_hits = max(2, burst_max_hits)
-        self.duplicate_window_sec = max(5.0, duplicate_window_sec)
-        self.duplicate_max_hits = max(2, duplicate_max_hits)
-        self.max_tracked_users = max(50, max_tracked_users)
+    def __init__(self, config: BotGuardConfig | None = None, **overrides: Any) -> None:
+        """Build a guard from ``config`` and/or keyword overrides of its fields.
+
+        ``TelegramBotGuard(quarantine_sec=120)`` keeps working; an unknown keyword raises
+        ``TypeError`` just like a normal constructor would.
+        """
+        cfg = replace(config or BotGuardConfig(), **overrides)
+        self.enabled = cfg.enabled
+        self.challenge_threshold = max(10, cfg.challenge_threshold)
+        self.block_threshold = max(self.challenge_threshold + 10, cfg.block_threshold)
+        self.quarantine_sec = max(15, cfg.quarantine_sec)
+        self.challenge_ttl_sec = max(30, cfg.challenge_ttl_sec)
+        self.verified_ttl_sec = max(60, cfg.verified_ttl_sec)
+        self.burst_window_sec = max(2.0, cfg.burst_window_sec)
+        self.burst_max_hits = max(2, cfg.burst_max_hits)
+        self.duplicate_window_sec = max(5.0, cfg.duplicate_window_sec)
+        self.duplicate_max_hits = max(2, cfg.duplicate_max_hits)
+        self.max_tracked_users = max(50, cfg.max_tracked_users)
 
         self._states: OrderedDict[tuple[str, int], _UserBehaviorState] = OrderedDict()
         self._blocked_total = 0
@@ -258,39 +267,60 @@ class TelegramBotGuard:
         now: float | None = None,
     ) -> BotGuardVerdict:
         """Evaluate an incoming Telegram update for malicious-bot signals."""
+        allow = BotGuardVerdict(allowed=True, action="allow", risk_score=0)
         if not self.enabled:
-            return BotGuardVerdict(allowed=True, action="allow", risk_score=0)
+            return allow
 
         t = time.monotonic() if now is None else now
         user = getattr(update, "effective_user", None)
         if user is None:
-            return BotGuardVerdict(allowed=True, action="allow", risk_score=0)
+            return allow
 
         # 1. Hard reject automated Telegram bot accounts (prevents bot-to-bot amplification)
         if getattr(user, "is_bot", False) is True:
-            self._blocked_total += 1
-            self._bot_account_rejected_total += 1
-            metrics.bot_guard_blocked_total.inc()
-            logger.warning(
-                "BotGuard blocked Telegram bot account (bot_id=%s, sender_id=%s)",
-                bot_id,
-                getattr(user, "id", "unknown"),
-            )
-            return BotGuardVerdict(
-                allowed=False,
-                action="block",
-                risk_score=100,
-                reasons=("telegram_bot_account",),
-                message="系統已攔截自動化機器人帳號的存取請求。",
-            )
+            return self._reject_bot_account(bot_id, user)
 
         user_id = getattr(user, "id", None)
         if not isinstance(user_id, int):
-            return BotGuardVerdict(allowed=True, action="allow", risk_score=0)
+            return allow
 
         state = self._get_or_create_state(bot_id, user_id, t)
 
-        # 2. Active quarantine check
+        # 2-3. Active quarantine, then pending human-verification challenge gate
+        gate = self._gate_verdict(state, t)
+        if gate is not None:
+            return gate
+
+        # 4. Record arrival timestamp & payload fingerprint, then score the signals
+        state.timestamps.append(t)
+        payload_hash = self._hash_payload(text, voice_fingerprint)
+        if payload_hash is not None:
+            state.payload_hashes.append((t, payload_hash))
+
+        risk_score, reasons = self._score(state, t, text, payload_hash)
+        return self._decide(state, t, bot_id, user_id, risk_score, reasons)
+
+    def _reject_bot_account(self, bot_id: str, user: Any) -> BotGuardVerdict:
+        self._blocked_total += 1
+        self._bot_account_rejected_total += 1
+        metrics.bot_guard_blocked_total.inc()
+        logger.warning(
+            "BotGuard blocked Telegram bot account (bot_id=%s, sender_id=%s)",
+            bot_id,
+            getattr(user, "id", "unknown"),
+        )
+        return BotGuardVerdict(
+            allowed=False,
+            action="block",
+            risk_score=100,
+            reasons=("telegram_bot_account",),
+            message="系統已攔截自動化機器人帳號的存取請求。",
+        )
+
+    def _gate_verdict(
+        self, state: _UserBehaviorState, t: float
+    ) -> BotGuardVerdict | None:
+        """Return a verdict when the user is quarantined or has an unanswered challenge."""
         if state.quarantine_until > t:
             retry_after = max(1, int(state.quarantine_until - t))
             self._blocked_total += 1
@@ -304,74 +334,46 @@ class TelegramBotGuard:
                 message=f"偵測到異常高頻自動化行為，已暫時封鎖請求，請於 {retry_after} 秒後再試。",
             )
 
-        # 3. Pending human verification challenge gate
-        if state.challenge is not None:
-            if t < state.challenge.expires_at:
-                return BotGuardVerdict(
-                    allowed=False,
-                    action="challenge",
-                    risk_score=self.challenge_threshold,
-                    reasons=("pending_challenge",),
-                    challenge_prompt=state.challenge.question,
-                    message=(
-                        f"請先完成人機驗證以確認非惡意機器人：{state.challenge.question}\n"
-                        "請直接回覆答案數字，或輸入 /verify 答案。"
-                    ),
-                )
-            state.challenge = None
+        if state.challenge is None:
+            return None
+        if t < state.challenge.expires_at:
+            return BotGuardVerdict(
+                allowed=False,
+                action="challenge",
+                risk_score=self.challenge_threshold,
+                reasons=("pending_challenge",),
+                challenge_prompt=state.challenge.question,
+                message=(
+                    f"請先完成人機驗證以確認非惡意機器人：{state.challenge.question}\n"
+                    "請直接回覆答案數字，或輸入 /verify 答案。"
+                ),
+            )
+        state.challenge = None
+        return None
 
-        # 4. Record arrival timestamp & payload fingerprint
-        state.timestamps.append(t)
-        payload_hash = self._hash_payload(text, voice_fingerprint)
-        if payload_hash is not None:
-            state.payload_hashes.append((t, payload_hash))
-
+    def _score(
+        self,
+        state: _UserBehaviorState,
+        t: float,
+        text: str,
+        payload_hash: str | None,
+    ) -> tuple[int, list[str]]:
+        """Sum the behavioural risk signals. Order of ``reasons`` is part of the contract."""
+        recent_hits = [ts for ts in state.timestamps if t - ts <= self.burst_window_sec]
+        signals = (
+            self._burst_signal(recent_hits),
+            self._cadence_signal(recent_hits),
+            self._duplicate_signal(state, t, payload_hash),
+            self._url_signal(text),
+        )
         risk_score = 0
         reasons: list[str] = []
+        for points, reason in signals:
+            if reason is not None:
+                risk_score += points
+                reasons.append(reason)
 
-        # 4a. Burst velocity scoring
-        recent_hits = [ts for ts in state.timestamps if t - ts <= self.burst_window_sec]
-        if len(recent_hits) >= self.burst_max_hits + 3:
-            risk_score += 80
-            reasons.append("severe_burst_flood")
-        elif len(recent_hits) >= self.burst_max_hits:
-            risk_score += 50
-            reasons.append("burst_velocity")
-
-        # 4b. Low-jitter robotic cadence detection (constant inter-arrival intervals)
-        if len(recent_hits) >= 5:
-            intervals = [
-                recent_hits[i] - recent_hits[i - 1]
-                for i in range(1, len(recent_hits))
-                if recent_hits[i] >= recent_hits[i - 1]
-            ]
-            if len(intervals) >= 4:
-                mean_iv = statistics.fmean(intervals)
-                stdev_iv = statistics.pstdev(intervals)
-                if mean_iv <= 3.0 and stdev_iv < 0.08:
-                    risk_score += 45
-                    reasons.append("robotic_cadence")
-
-        # 4c. Duplicate payload flood detection
-        if payload_hash is not None:
-            same_count = sum(
-                1
-                for ts, digest in state.payload_hashes
-                if (t - ts) <= self.duplicate_window_sec and digest == payload_hash
-            )
-            if same_count >= self.duplicate_max_hits + 2:
-                risk_score += 80
-                reasons.append("severe_duplicate_flood")
-            elif same_count >= self.duplicate_max_hits:
-                risk_score += 50
-                reasons.append("duplicate_payload_flood")
-
-        # 4d. Multi-URL spam heuristic
-        if text and len(_URL_RE.findall(text)) >= 3:
-            risk_score += 40
-            reasons.append("multi_url_spam")
-
-        # 4e. Escalate repeat offenders slightly faster
+        # Escalate repeat offenders slightly faster
         if state.strikes > 0 and risk_score > 0:
             risk_score += min(30, state.strikes * 15)
             reasons.append("repeat_offender")
@@ -379,7 +381,62 @@ class TelegramBotGuard:
         # Recently verified humans get a modest grace discount unless severely flooding
         if state.verified_until > t and risk_score < self.block_threshold:
             risk_score = max(0, risk_score - 25)
+        return risk_score, reasons
 
+    def _burst_signal(self, recent_hits: list[float]) -> tuple[int, str | None]:
+        if len(recent_hits) >= self.burst_max_hits + 3:
+            return 80, "severe_burst_flood"
+        if len(recent_hits) >= self.burst_max_hits:
+            return 50, "burst_velocity"
+        return 0, None
+
+    @staticmethod
+    def _cadence_signal(recent_hits: list[float]) -> tuple[int, str | None]:
+        """Low-jitter robotic cadence (near-constant inter-arrival intervals)."""
+        if len(recent_hits) < 5:
+            return 0, None
+        intervals = [
+            recent_hits[i] - recent_hits[i - 1]
+            for i in range(1, len(recent_hits))
+            if recent_hits[i] >= recent_hits[i - 1]
+        ]
+        if len(intervals) < 4:
+            return 0, None
+        if statistics.fmean(intervals) <= 3.0 and statistics.pstdev(intervals) < 0.08:
+            return 45, "robotic_cadence"
+        return 0, None
+
+    def _duplicate_signal(
+        self, state: _UserBehaviorState, t: float, payload_hash: str | None
+    ) -> tuple[int, str | None]:
+        if payload_hash is None:
+            return 0, None
+        same_count = sum(
+            1
+            for ts, digest in state.payload_hashes
+            if (t - ts) <= self.duplicate_window_sec and digest == payload_hash
+        )
+        if same_count >= self.duplicate_max_hits + 2:
+            return 80, "severe_duplicate_flood"
+        if same_count >= self.duplicate_max_hits:
+            return 50, "duplicate_payload_flood"
+        return 0, None
+
+    @staticmethod
+    def _url_signal(text: str) -> tuple[int, str | None]:
+        if text and len(_URL_RE.findall(text)) >= 3:
+            return 40, "multi_url_spam"
+        return 0, None
+
+    def _decide(
+        self,
+        state: _UserBehaviorState,
+        t: float,
+        bot_id: str,
+        user_id: int,
+        risk_score: int,
+        reasons: list[str],
+    ) -> BotGuardVerdict:
         if risk_score >= self.block_threshold:
             state.strikes += 1
             quarantine = min(self.quarantine_sec * state.strikes, 3600)
