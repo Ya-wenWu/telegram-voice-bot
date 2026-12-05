@@ -814,7 +814,7 @@ export function SystemResourcesPanel({ onOpenWebBot }: SystemResourcesPanelProps
       const limit = sev === 'critical' ? thresholds.queueCritical : thresholds.queueWarning;
       const delta = Math.max(0, val - limit);
       triggered.push({
-        id: `queue-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        id: `queue-${Date.now()}-${crypto.randomUUID().slice(0, 8)}`,
         timestamp,
         metricType: 'queue_depth',
         metricLabel: '佇列深度',
@@ -840,7 +840,7 @@ export function SystemResourcesPanel({ onOpenWebBot }: SystemResourcesPanelProps
         sev === 'critical' ? thresholds.durationCriticalMs : thresholds.durationWarningMs;
       const deltaMs = Math.max(0, durationValMs - limit);
       triggered.push({
-        id: `duration-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+        id: `duration-${Date.now()}-${crypto.randomUUID().slice(0, 8)}`,
         timestamp,
         metricType: 'request_duration_seconds',
         metricLabel: '請求延遲',

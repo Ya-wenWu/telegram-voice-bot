@@ -45,8 +45,18 @@ fi
 if ! command -v node >/dev/null 2>&1; then
   echo "正在安裝 Node.js..."
   if command -v apt-get >/dev/null 2>&1; then
+    # NodeSource 官方的手動安裝方式：用簽章金鑰＋apt 來源，而不是 `curl | bash` 執行遠端腳本。
     NODESOURCE_HOST="https://deb.nodesource.com"
-    curl -fsSL "$NODESOURCE_HOST/setup_22.x" | sudo -E bash -
+    sudo apt-get update
+    sudo apt-get install -y ca-certificates curl gnupg
+    sudo mkdir -p /etc/apt/keyrings
+    KEY_TMP="$(mktemp)"
+    curl -fsSL "$NODESOURCE_HOST/gpgkey/nodesource-repo.gpg.key" -o "$KEY_TMP"
+    sudo gpg --batch --yes --dearmor -o /etc/apt/keyrings/nodesource.gpg "$KEY_TMP"
+    rm -f "$KEY_TMP"
+    echo "deb [signed-by=/etc/apt/keyrings/nodesource.gpg] $NODESOURCE_HOST/node_22.x nodistro main" \
+      | sudo tee /etc/apt/sources.list.d/nodesource.list >/dev/null
+    sudo apt-get update
     sudo apt-get install -y nodejs
   elif command -v dnf >/dev/null 2>&1; then
     sudo dnf install -y nodejs npm
