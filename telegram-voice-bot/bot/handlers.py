@@ -160,6 +160,15 @@ class _Admitted(NamedTuple):
     pool: WorkerPool
 
 
+class _Request(NamedTuple):
+    """Per-request facts that every enqueue needs."""
+
+    user_id: int
+    started_at: float
+    req_id: str
+    root_span: Any
+
+
 class _BotHandlers:
     """Single implementation of the Telegram handlers, parametrised by ``_BotContext``.
 
@@ -294,11 +303,8 @@ class _BotHandlers:
         self,
         admitted: _Admitted,
         context: ContextTypes.DEFAULT_TYPE,
+        request: _Request,
         *,
-        user_id: int,
-        started_at: float,
-        req_id: str,
-        root_span: Any,
         is_voice: bool,
         **task_fields: Any,
     ) -> bool:
@@ -318,16 +324,16 @@ class _BotHandlers:
                         chat_id=admitted.chat_id,
                         reply_to_message_id=admitted.message_id,
                         bot=context.bot,
-                        req_id=req_id,
-                        created_at=started_at,
-                        trace_id=root_span.trace_id,
+                        req_id=request.req_id,
+                        created_at=request.started_at,
+                        trace_id=request.root_span.trace_id,
                         parent_span_id=queue_span.span_id,
                         **task_fields,
                         **self.ctx.task_extras(),
                     )
                 )
         except asyncio.QueueFull:
-            await self.ctx.refund_quota(user_id)
+            await self.ctx.refund_quota(request.user_id)
             self._log_queue_full(kind, admitted.chat_id)
             return False
         return True
@@ -374,10 +380,7 @@ class _BotHandlers:
             queued = await self._enqueue(
                 admitted,
                 context,
-                user_id=user_id,
-                started_at=started_at,
-                req_id=req_id,
-                root_span=root_span,
+                _Request(user_id, started_at, req_id, root_span),
                 is_voice=False,
                 text=text,
             )
@@ -418,10 +421,7 @@ class _BotHandlers:
             queued = await self._enqueue(
                 admitted,
                 context,
-                user_id=user_id,
-                started_at=started_at,
-                req_id=req_id,
-                root_span=root_span,
+                _Request(user_id, started_at, req_id, root_span),
                 is_voice=True,
                 text="",
                 voice=voice,
