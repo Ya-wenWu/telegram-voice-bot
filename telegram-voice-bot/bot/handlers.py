@@ -1,7 +1,8 @@
 import asyncio
 import logging
 import time
-from typing import Any
+from dataclasses import dataclass
+from typing import Any, NamedTuple
 
 from telegram import Update
 from telegram.ext import ContextTypes
@@ -75,40 +76,397 @@ def _voice_fingerprint(voice: Any | None) -> str | None:
     return None
 
 
+_BOT_BLOCKED_MSG = "系統已攔截自動化機器人帳號的存取請求。"
+_BLOCKED_MSG = "偵測到異常機器人行為，請求已被攔截。"
+_BUSY_MSG = "⚠️ 系統忙碌，請稍後再試"
+_QUEUE_FULL_MSG = "⚠️ 系統目前排隊請求過多，請稍後再試"
+_QUOTA_MSG = "今日額度已用完，請明天再試。"
+_WELCOME_MSG = (
+    "Send me a voice or text message and I'll reply! Use /reset to clear memory."
+)
+
+
+def _is_bot_account(user: Any | None) -> bool:
+    return user is not None and getattr(user, "is_bot", False) is True
+
+
+@dataclass(frozen=True)
+class _BotContext:
+    """What differs between the legacy single-bot handlers and a MultiBot-bound bot."""
+
+    bot_id: str = "default"
+    bound: bool = False  # False: module-level legacy handlers (global allowlist/quota)
+    allowlist: frozenset[int] | None = None  # None: use the global ``_is_allowed``
+    weight: int = 1
+    daily_limit: int | None = None
+    tts_voice: str | None = None
+
+    @property
+    def tag(self) -> str:
+        """Log suffix that identifies the bot for bound handlers only."""
+        return f" (bot={self.bot_id})" if self.bound else ""
+
+    def allows(self, user_id: int) -> bool:
+        if self.allowlist is None:
+            return _is_allowed(user_id)
+        return user_id in self.allowlist
+
+    def rate_limited(self, user_id: int) -> bool:
+        if self.bound:
+            return _rate_limited_for_bot(self.bot_id, user_id)
+        return _rate_limited(user_id)
+
+    def span_attrs(self, **attrs: Any) -> dict[str, Any]:
+        return {"bot_id": self.bot_id, **attrs} if self.bound else dict(attrs)
+
+    def task_extras(self) -> dict[str, Any]:
+        if not self.bound:
+            return {}
+        return {
+            "bot_id": self.bot_id,
+            "bot_weight": self.weight,
+            "tts_voice": self.tts_voice,
+        }
+
+    def clear_memory(self, pool: WorkerPool, chat_id: int) -> None:
+        if self.bound:
+            pool.clear_memory(chat_id, bot_id=self.bot_id)
+        else:
+            pool.clear_memory(chat_id)
+
+    async def check_quota(self, user_id: int) -> bool:
+        if not self.bound:
+            return await check_daily_quota(user_id)
+        if self.daily_limit is not None:
+            return await check_daily_quota(
+                user_id, limit=self.daily_limit, bot_id=self.bot_id
+            )
+        return await check_daily_quota(user_id, bot_id=self.bot_id)
+
+    async def refund_quota(self, user_id: int) -> None:
+        if not self.bound:
+            await refund_daily_quota(user_id)
+        elif self.daily_limit is not None:
+            await refund_daily_quota(
+                user_id, limit=self.daily_limit, bot_id=self.bot_id
+            )
+        else:
+            await refund_daily_quota(user_id, bot_id=self.bot_id)
+
+
+class _Admitted(NamedTuple):
+    chat_id: int
+    message_id: int
+    pool: WorkerPool
+
+
+class _BotHandlers:
+    """Single implementation of the Telegram handlers, parametrised by ``_BotContext``.
+
+    Module globals (``worker_pool``, ``bot_guard``, ``check_daily_quota`` ...) are looked up
+    at call time so tests and ``main.py`` can still replace them.
+    """
+
+    def __init__(self, ctx: _BotContext) -> None:
+        self.ctx = ctx
+
+    # -- authorization -----------------------------------------------------
+
+    def _authorized_user_id(self, user: Any | None) -> int | None:
+        """Return the user id when allowlisted; record the probe and return None otherwise."""
+        user_id = user.id if user else None
+        if user_id is None or not self.ctx.allows(user_id):
+            if isinstance(user_id, int):
+                bot_guard.record_unauthorized_hit(self.ctx.bot_id, user_id)
+            return None
+        return user_id
+
+    def check_auth(
+        self,
+        update: Update,
+        *,
+        text: str = "",
+        voice_fingerprint: str | None = None,
+    ) -> tuple[int | None, str | None]:
+        """Shared anti-bot, authorization, and throttling guard.
+
+        Returns (user_id, None) when allowed, or (None, reason) when the request
+        should be rejected. Callers are responsible for sending rejection replies.
+        """
+        user = update.effective_user
+        if _is_bot_account(user):
+            verdict = bot_guard.evaluate_update(update, bot_id=self.ctx.bot_id)
+            return None, verdict.message or _BOT_BLOCKED_MSG
+
+        user_id = self._authorized_user_id(user)
+        if user_id is None:
+            return None, "Unauthorized."
+
+        verdict = bot_guard.evaluate_update(
+            update,
+            bot_id=self.ctx.bot_id,
+            text=text,
+            voice_fingerprint=voice_fingerprint,
+        )
+        if not verdict.allowed:
+            return None, verdict.message or _BLOCKED_MSG
+        if self.ctx.rate_limited(user_id):
+            return None, "Too many requests, please wait."
+        return user_id, None
+
+    # -- simple commands ---------------------------------------------------
+
+    async def start(self, update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        _set_request_id(update)
+        user_id, reason = self.check_auth(update)
+        if user_id is None:
+            await _reply(update, reason or "Unauthorized.")
+            return
+        await _reply(update, _WELCOME_MSG)
+
+    async def reset_memory(
+        self, update: Update, context: ContextTypes.DEFAULT_TYPE
+    ) -> None:
+        """Clear multi-turn conversation history for the current chat (Issue #26)."""
+        _set_request_id(update)
+        user_id, reason = self.check_auth(update)
+        if user_id is None:
+            await _reply(update, reason or "Unauthorized.")
+            return
+        chat_id = _get_chat_id(update)
+        if chat_id is not None and worker_pool is not None:
+            self.ctx.clear_memory(worker_pool, chat_id)
+        await _reply(update, "已清除目前的對話記憶。")
+
+    async def verify_human(
+        self, update: Update, context: ContextTypes.DEFAULT_TYPE
+    ) -> None:
+        """Handle /verify <answer> human-verification challenges issued by BotGuard."""
+        _set_request_id(update)
+        user = update.effective_user
+        if _is_bot_account(user):
+            await _reply(update, _BOT_BLOCKED_MSG)
+            return
+        user_id = user.id if user else None
+        if user_id is None or not self.ctx.allows(user_id):
+            await _reply(update, "Unauthorized.")
+            return
+        _ok, msg = bot_guard.verify_challenge(
+            self.ctx.bot_id, user_id, _get_text(update)
+        )
+        await _reply(update, msg)
+
+    # -- queued work -------------------------------------------------------
+
+    async def _admit(self, update: Update, kind: str, user_id: int) -> _Admitted | None:
+        """Common pre-enqueue gates; replies to the user and returns None when refused."""
+        chat_id = _get_chat_id(update)
+        message_id = _get_message_id(update)
+        pool = worker_pool
+        if chat_id is None or message_id is None or pool is None:
+            logger.warning(
+                "Cannot enqueue %s task%s: missing chat_id/message_id/worker_pool",
+                kind,
+                self.ctx.tag,
+            )
+            await _reply(update, _BUSY_MSG)
+            return None
+
+        if not _pool_has_space(pool):
+            self._log_queue_full(kind, chat_id)
+            await _reply(update, _QUEUE_FULL_MSG)
+            return None
+
+        if not await self.ctx.check_quota(user_id):
+            await _reply(update, _QUOTA_MSG)
+            return None
+        return _Admitted(chat_id, message_id, pool)
+
+    def _log_queue_full(self, kind: str, chat_id: int) -> None:
+        logger.warning(
+            "Worker queue full%s; rejecting %s request for chat %d",
+            self.ctx.tag,
+            kind,
+            chat_id,
+        )
+
+    async def _enqueue(
+        self,
+        admitted: _Admitted,
+        context: ContextTypes.DEFAULT_TYPE,
+        *,
+        user_id: int,
+        started_at: float,
+        req_id: str,
+        root_span: Any,
+        is_voice: bool,
+        **task_fields: Any,
+    ) -> bool:
+        """Enqueue a Task; on a full queue refund the quota and return False."""
+        kind = "voice" if is_voice else "text"
+        if is_voice:  # text tasks keep Task's default (False), as before
+            task_fields["is_voice"] = True
+        try:
+            with start_span(
+                "queue.enqueue",
+                attributes=self.ctx.span_attrs(
+                    chat_id=admitted.chat_id, is_voice=is_voice
+                ),
+            ) as queue_span:
+                await admitted.pool.enqueue(
+                    Task(
+                        chat_id=admitted.chat_id,
+                        reply_to_message_id=admitted.message_id,
+                        bot=context.bot,
+                        req_id=req_id,
+                        created_at=started_at,
+                        trace_id=root_span.trace_id,
+                        parent_span_id=queue_span.span_id,
+                        **task_fields,
+                        **self.ctx.task_extras(),
+                    )
+                )
+        except asyncio.QueueFull:
+            await self.ctx.refund_quota(user_id)
+            self._log_queue_full(kind, admitted.chat_id)
+            return False
+        return True
+
+    async def _answer_pending_challenge(self, update: Update, text: str) -> bool:
+        """If the sender owes a human-verification answer, treat this text as the answer."""
+        user = update.effective_user
+        if (
+            user is None
+            or getattr(user, "is_bot", False) is True
+            or not isinstance(getattr(user, "id", None), int)
+            or not self.ctx.allows(user.id)
+            or not bot_guard.has_pending_challenge(self.ctx.bot_id, user.id)
+        ):
+            return False
+        _ok, msg = bot_guard.verify_challenge(self.ctx.bot_id, user.id, text)
+        await _reply(update, msg)
+        return True
+
+    async def handle_text(
+        self, update: Update, context: ContextTypes.DEFAULT_TYPE
+    ) -> None:
+        started_at = time.monotonic()
+        req_id = _set_request_id(update)
+        with start_span(
+            "handler.handle_text", attributes=self.ctx.span_attrs(req_id=req_id)
+        ) as root_span:
+            text = _get_text(update)
+            if await self._answer_pending_challenge(update, text):
+                return
+
+            user_id, reason = self.check_auth(update, text=text)
+            if user_id is None:
+                await _reply(update, reason or "Unauthorized.")
+                return
+
+            if len(text) > MAX_TEXT_LEN:
+                await _reply(update, "Message too long.")
+                return
+
+            admitted = await self._admit(update, "text", user_id)
+            if admitted is None:
+                return
+            queued = await self._enqueue(
+                admitted,
+                context,
+                user_id=user_id,
+                started_at=started_at,
+                req_id=req_id,
+                root_span=root_span,
+                is_voice=False,
+                text=text,
+            )
+            if not queued:
+                await _reply(update, _QUEUE_FULL_MSG)
+
+    async def handle_voice(
+        self, update: Update, context: ContextTypes.DEFAULT_TYPE
+    ) -> None:
+        """Validate voice request and offload download + STT into WorkerPool.
+
+        Moving voice download and transcription into WorkerPool prevents
+        Head-of-Line Blocking on the polling loop when CONCURRENT_UPDATES=1.
+        """
+        started_at = time.monotonic()
+        req_id = _set_request_id(update)
+        with start_span(
+            "handler.handle_voice", attributes=self.ctx.span_attrs(req_id=req_id)
+        ) as root_span:
+            voice = _get_voice(update)
+            user_id, reason = self.check_auth(
+                update, voice_fingerprint=_voice_fingerprint(voice)
+            )
+            if user_id is None:
+                await _reply(update, reason or "Unauthorized.")
+                return
+
+            voice_error = _check_voice_file(voice)
+            if voice_error:
+                await _reply(update, voice_error)
+                return
+
+            admitted = await self._admit(update, "voice", user_id)
+            if admitted is None:
+                return
+
+            msg = await _reply(update, "⏳ Transcribing...")
+            queued = await self._enqueue(
+                admitted,
+                context,
+                user_id=user_id,
+                started_at=started_at,
+                req_id=req_id,
+                root_span=root_span,
+                is_voice=True,
+                text="",
+                voice=voice,
+                status_message=msg,
+            )
+            if not queued:
+                await _edit_or_ignore(msg, _QUEUE_FULL_MSG)
+
+
+_DEFAULT_HANDLERS = _BotHandlers(_BotContext())
+
+
 def _check_auth_and_throttle(
     update: Update,
     *,
     text: str = "",
     voice_fingerprint: str | None = None,
 ) -> tuple[int | None, str | None]:
-    """Shared anti-bot, authorization, and throttling guard.
-
-    Returns (user_id, None) when allowed, or (None, reason) when the request
-    should be rejected. Callers are responsible for sending rejection replies.
-    """
-    user = update.effective_user
-    if user is not None and getattr(user, "is_bot", False) is True:
-        verdict = bot_guard.evaluate_update(update, bot_id="default")
-        return None, verdict.message or "系統已攔截自動化機器人帳號的存取請求。"
-
-    user_id = user.id if user else None
-    if user_id is None or not _is_allowed(user_id):
-        if isinstance(user_id, int):
-            bot_guard.record_unauthorized_hit("default", user_id)
-        return None, "Unauthorized."
-
-    verdict = bot_guard.evaluate_update(
-        update,
-        bot_id="default",
-        text=text,
-        voice_fingerprint=voice_fingerprint,
+    """Auth/throttle guard of the legacy single-bot handlers (kept for callers and tests)."""
+    return _DEFAULT_HANDLERS.check_auth(
+        update, text=text, voice_fingerprint=voice_fingerprint
     )
-    if not verdict.allowed:
-        return None, verdict.message or "偵測到異常機器人行為，請求已被攔截。"
 
-    if _rate_limited(user_id):
-        return None, "Too many requests, please wait."
-    return user_id, None
+
+async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    await _DEFAULT_HANDLERS.start(update, context)
+
+
+async def reset_memory(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Clear multi-turn conversation history for the current chat (Issue #26)."""
+    await _DEFAULT_HANDLERS.reset_memory(update, context)
+
+
+async def verify_human(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Handle /verify <answer> human-verification challenges issued by BotGuard."""
+    await _DEFAULT_HANDLERS.verify_human(update, context)
+
+
+async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    await _DEFAULT_HANDLERS.handle_text(update, context)
+
+
+async def handle_voice(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Validate voice request and offload download + STT into WorkerPool."""
+    await _DEFAULT_HANDLERS.handle_voice(update, context)
 
 
 def _get_chat_id(update: Update) -> int | None:
@@ -147,117 +505,6 @@ async def _edit_or_ignore(msg: Any, text: str) -> None:
             logger.debug("Failed to edit status message", exc_info=True)
 
 
-async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    _set_request_id(update)
-    user_id, reason = _check_auth_and_throttle(update)
-    if user_id is None:
-        await _reply(update, reason or "Unauthorized.")
-        return
-    await _reply(
-        update,
-        "Send me a voice or text message and I'll reply! Use /reset to clear memory.",
-    )
-
-
-async def reset_memory(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    """Clear multi-turn conversation history for the current chat (Issue #26)."""
-    _set_request_id(update)
-    user_id, reason = _check_auth_and_throttle(update)
-    if user_id is None:
-        await _reply(update, reason or "Unauthorized.")
-        return
-    chat_id = _get_chat_id(update)
-    if chat_id is not None and worker_pool is not None:
-        worker_pool.clear_memory(chat_id)
-    await _reply(update, "已清除目前的對話記憶。")
-
-
-async def verify_human(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    """Handle /verify <answer> human-verification challenges issued by BotGuard."""
-    _set_request_id(update)
-    user = update.effective_user
-    if user is not None and getattr(user, "is_bot", False) is True:
-        await _reply(update, "系統已攔截自動化機器人帳號的存取請求。")
-        return
-    user_id = user.id if user else None
-    if user_id is None or not _is_allowed(user_id):
-        await _reply(update, "Unauthorized.")
-        return
-    _ok, msg = bot_guard.verify_challenge("default", user_id, _get_text(update))
-    await _reply(update, msg)
-
-
-async def handle_text(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    started_at = time.monotonic()
-    req_id = _set_request_id(update)
-    with start_span("handler.handle_text", attributes={"req_id": req_id}) as root_span:
-        text = _get_text(update)
-        user = update.effective_user
-        if (
-            user is not None
-            and getattr(user, "is_bot", False) is not True
-            and isinstance(getattr(user, "id", None), int)
-            and _is_allowed(user.id)
-            and bot_guard.has_pending_challenge("default", user.id)
-        ):
-            _ok, msg = bot_guard.verify_challenge("default", user.id, text)
-            await _reply(update, msg)
-            return
-
-        user_id, reason = _check_auth_and_throttle(update, text=text)
-        if user_id is None:
-            await _reply(update, reason or "Unauthorized.")
-            return
-
-        if len(text) > MAX_TEXT_LEN:
-            await _reply(update, "Message too long.")
-            return
-
-        chat_id = _get_chat_id(update)
-        message_id = _get_message_id(update)
-        if chat_id is None or message_id is None or worker_pool is None:
-            logger.warning(
-                "Cannot enqueue text task: missing chat_id/message_id/worker_pool"
-            )
-            await _reply(update, "⚠️ 系統忙碌，請稍後再試")
-            return
-
-        if not _pool_has_space(worker_pool):
-            logger.warning(
-                "Worker queue full; rejecting text request for chat %d", chat_id
-            )
-            await _reply(update, "⚠️ 系統目前排隊請求過多，請稍後再試")
-            return
-
-        if not await check_daily_quota(user_id):
-            await _reply(update, "今日額度已用完，請明天再試。")
-            return
-
-        try:
-            with start_span(
-                "queue.enqueue",
-                attributes={"chat_id": chat_id, "is_voice": False},
-            ) as queue_span:
-                await worker_pool.enqueue(
-                    Task(
-                        chat_id=chat_id,
-                        reply_to_message_id=message_id,
-                        text=text,
-                        bot=context.bot,
-                        req_id=req_id,
-                        created_at=started_at,
-                        trace_id=root_span.trace_id,
-                        parent_span_id=queue_span.span_id,
-                    )
-                )
-        except asyncio.QueueFull:
-            await refund_daily_quota(user_id)
-            logger.warning(
-                "Worker queue full; rejecting text request for chat %d", chat_id
-            )
-            await _reply(update, "⚠️ 系統目前排隊請求過多，請稍後再試")
-
-
 def _check_voice_file(voice: Any | None) -> str | None:
     """Validate voice attachment existence and file size."""
     if voice is None:
@@ -265,77 +512,6 @@ def _check_voice_file(voice: Any | None) -> str | None:
     if not voice.file_size or voice.file_size > MAX_VOICE_BYTES:
         return "Voice file too large or unknown size."
     return None
-
-
-async def handle_voice(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-    """Validate voice request and offload download + STT into WorkerPool.
-
-    Moving voice download and transcription into WorkerPool prevents
-    Head-of-Line Blocking on the polling loop when CONCURRENT_UPDATES=1.
-    """
-    started_at = time.monotonic()
-    req_id = _set_request_id(update)
-    with start_span("handler.handle_voice", attributes={"req_id": req_id}) as root_span:
-        voice = _get_voice(update)
-        user_id, reason = _check_auth_and_throttle(
-            update, voice_fingerprint=_voice_fingerprint(voice)
-        )
-        if user_id is None:
-            await _reply(update, reason or "Unauthorized.")
-            return
-
-        voice_error = _check_voice_file(voice)
-        if voice_error:
-            await _reply(update, voice_error)
-            return
-
-        chat_id = _get_chat_id(update)
-        message_id = _get_message_id(update)
-        if chat_id is None or message_id is None or worker_pool is None:
-            logger.warning(
-                "Cannot enqueue voice task: missing chat_id/message_id/worker_pool"
-            )
-            await _reply(update, "⚠️ 系統忙碌，請稍後再試")
-            return
-
-        if not _pool_has_space(worker_pool):
-            logger.warning(
-                "Worker queue full; rejecting voice request for chat %d", chat_id
-            )
-            await _reply(update, "⚠️ 系統目前排隊請求過多，請稍後再試")
-            return
-
-        if not await check_daily_quota(user_id):
-            await _reply(update, "今日額度已用完，請明天再試。")
-            return
-
-        msg = await _reply(update, "⏳ Transcribing...")
-        try:
-            with start_span(
-                "queue.enqueue",
-                attributes={"chat_id": chat_id, "is_voice": True},
-            ) as queue_span:
-                await worker_pool.enqueue(
-                    Task(
-                        chat_id=chat_id,
-                        reply_to_message_id=message_id,
-                        text="",
-                        bot=context.bot,
-                        is_voice=True,
-                        voice=voice,
-                        status_message=msg,
-                        req_id=req_id,
-                        created_at=started_at,
-                        trace_id=root_span.trace_id,
-                        parent_span_id=queue_span.span_id,
-                    )
-                )
-        except asyncio.QueueFull:
-            await refund_daily_quota(user_id)
-            logger.warning(
-                "Worker queue full; rejecting voice request for chat %d", chat_id
-            )
-            await _edit_or_ignore(msg, "⚠️ 系統目前排隊請求過多，請稍後再試")
 
 
 _last_request_by_bot: dict[tuple[str, int], float] = {}
@@ -371,254 +547,20 @@ def create_bound_handlers(
         if allowed_user_ids is not None
         else frozenset(ALLOWED_USER_IDS)
     )
-    safe_weight = max(1, int(bot_weight or 1))
-
-    def _check_bound_auth(
-        update: Update,
-        *,
-        text: str = "",
-        voice_fingerprint: str | None = None,
-    ) -> tuple[int | None, str | None]:
-        user = update.effective_user
-        if user is not None and getattr(user, "is_bot", False) is True:
-            verdict = bot_guard.evaluate_update(update, bot_id=bot_id)
-            return None, verdict.message or "系統已攔截自動化機器人帳號的存取請求。"
-        user_id = user.id if user else None
-        if user_id is None or user_id not in effective_allowlist:
-            if isinstance(user_id, int):
-                bot_guard.record_unauthorized_hit(bot_id, user_id)
-            return None, "Unauthorized."
-        verdict = bot_guard.evaluate_update(
-            update,
+    handlers = _BotHandlers(
+        _BotContext(
             bot_id=bot_id,
-            text=text,
-            voice_fingerprint=voice_fingerprint,
+            bound=True,
+            allowlist=effective_allowlist,
+            weight=max(1, int(bot_weight or 1)),
+            daily_limit=daily_request_limit,
+            tts_voice=tts_voice,
         )
-        if not verdict.allowed:
-            return None, verdict.message or "偵測到異常機器人行為，請求已被攔截。"
-        if _rate_limited_for_bot(bot_id, user_id):
-            return None, "Too many requests, please wait."
-        return user_id, None
-
-    async def _check_bound_quota(user_id: int) -> bool:
-        if daily_request_limit is not None:
-            return await check_daily_quota(
-                user_id, limit=daily_request_limit, bot_id=bot_id
-            )
-        return await check_daily_quota(user_id, bot_id=bot_id)
-
-    async def _refund_bound_quota(user_id: int) -> None:
-        if daily_request_limit is not None:
-            await refund_daily_quota(user_id, limit=daily_request_limit, bot_id=bot_id)
-        else:
-            await refund_daily_quota(user_id, bot_id=bot_id)
-
-    async def bound_start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-        _set_request_id(update)
-        user_id, reason = _check_bound_auth(update)
-        if user_id is None:
-            await _reply(update, reason or "Unauthorized.")
-            return
-        await _reply(
-            update,
-            "Send me a voice or text message and I'll reply! Use /reset to clear memory.",
-        )
-
-    async def bound_reset_memory(
-        update: Update, context: ContextTypes.DEFAULT_TYPE
-    ) -> None:
-        _set_request_id(update)
-        user_id, reason = _check_bound_auth(update)
-        if user_id is None:
-            await _reply(update, reason or "Unauthorized.")
-            return
-        chat_id = _get_chat_id(update)
-        if chat_id is not None and worker_pool is not None:
-            worker_pool.clear_memory(chat_id, bot_id=bot_id)
-        await _reply(update, "已清除目前的對話記憶。")
-
-    async def bound_verify_human(
-        update: Update, context: ContextTypes.DEFAULT_TYPE
-    ) -> None:
-        _set_request_id(update)
-        user = update.effective_user
-        if user is not None and getattr(user, "is_bot", False) is True:
-            await _reply(update, "系統已攔截自動化機器人帳號的存取請求。")
-            return
-        user_id = user.id if user else None
-        if user_id is None or user_id not in effective_allowlist:
-            await _reply(update, "Unauthorized.")
-            return
-        _ok, msg = bot_guard.verify_challenge(bot_id, user_id, _get_text(update))
-        await _reply(update, msg)
-
-    async def bound_handle_text(
-        update: Update, context: ContextTypes.DEFAULT_TYPE
-    ) -> None:
-        started_at = time.monotonic()
-        req_id = _set_request_id(update)
-        with start_span(
-            "handler.handle_text", attributes={"req_id": req_id, "bot_id": bot_id}
-        ) as root_span:
-            text = _get_text(update)
-            user = update.effective_user
-            if (
-                user is not None
-                and getattr(user, "is_bot", False) is not True
-                and isinstance(getattr(user, "id", None), int)
-                and user.id in effective_allowlist
-                and bot_guard.has_pending_challenge(bot_id, user.id)
-            ):
-                _ok, msg = bot_guard.verify_challenge(bot_id, user.id, text)
-                await _reply(update, msg)
-                return
-
-            user_id, reason = _check_bound_auth(update, text=text)
-            if user_id is None:
-                await _reply(update, reason or "Unauthorized.")
-                return
-
-            if len(text) > MAX_TEXT_LEN:
-                await _reply(update, "Message too long.")
-                return
-
-            chat_id = _get_chat_id(update)
-            message_id = _get_message_id(update)
-            if chat_id is None or message_id is None or worker_pool is None:
-                logger.warning(
-                    "Cannot enqueue text task (bot=%s): missing chat_id/message_id/worker_pool",
-                    bot_id,
-                )
-                await _reply(update, "⚠️ 系統忙碌，請稍後再試")
-                return
-
-            if not _pool_has_space(worker_pool):
-                logger.warning(
-                    "Worker queue full (bot=%s); rejecting text request for chat %d",
-                    bot_id,
-                    chat_id,
-                )
-                await _reply(update, "⚠️ 系統目前排隊請求過多，請稍後再試")
-                return
-
-            if not await _check_bound_quota(user_id):
-                await _reply(update, "今日額度已用完，請明天再試。")
-                return
-
-            try:
-                with start_span(
-                    "queue.enqueue",
-                    attributes={
-                        "bot_id": bot_id,
-                        "chat_id": chat_id,
-                        "is_voice": False,
-                    },
-                ) as queue_span:
-                    await worker_pool.enqueue(
-                        Task(
-                            chat_id=chat_id,
-                            reply_to_message_id=message_id,
-                            text=text,
-                            bot=context.bot,
-                            req_id=req_id,
-                            created_at=started_at,
-                            trace_id=root_span.trace_id,
-                            parent_span_id=queue_span.span_id,
-                            bot_id=bot_id,
-                            bot_weight=safe_weight,
-                            tts_voice=tts_voice,
-                        )
-                    )
-            except asyncio.QueueFull:
-                await _refund_bound_quota(user_id)
-                logger.warning(
-                    "Worker queue full (bot=%s); rejecting text request for chat %d",
-                    bot_id,
-                    chat_id,
-                )
-                await _reply(update, "⚠️ 系統目前排隊請求過多，請稍後再試")
-
-    async def bound_handle_voice(
-        update: Update, context: ContextTypes.DEFAULT_TYPE
-    ) -> None:
-        started_at = time.monotonic()
-        req_id = _set_request_id(update)
-        with start_span(
-            "handler.handle_voice", attributes={"req_id": req_id, "bot_id": bot_id}
-        ) as root_span:
-            voice = _get_voice(update)
-            user_id, reason = _check_bound_auth(
-                update, voice_fingerprint=_voice_fingerprint(voice)
-            )
-            if user_id is None:
-                await _reply(update, reason or "Unauthorized.")
-                return
-
-            voice_error = _check_voice_file(voice)
-            if voice_error:
-                await _reply(update, voice_error)
-                return
-
-            chat_id = _get_chat_id(update)
-            message_id = _get_message_id(update)
-            if chat_id is None or message_id is None or worker_pool is None:
-                logger.warning(
-                    "Cannot enqueue voice task (bot=%s): missing chat_id/message_id/worker_pool",
-                    bot_id,
-                )
-                await _reply(update, "⚠️ 系統忙碌，請稍後再試")
-                return
-
-            if not _pool_has_space(worker_pool):
-                logger.warning(
-                    "Worker queue full (bot=%s); rejecting voice request for chat %d",
-                    bot_id,
-                    chat_id,
-                )
-                await _reply(update, "⚠️ 系統目前排隊請求過多，請稍後再試")
-                return
-
-            if not await _check_bound_quota(user_id):
-                await _reply(update, "今日額度已用完，請明天再試。")
-                return
-
-            msg = await _reply(update, "⏳ Transcribing...")
-            try:
-                with start_span(
-                    "queue.enqueue",
-                    attributes={"bot_id": bot_id, "chat_id": chat_id, "is_voice": True},
-                ) as queue_span:
-                    await worker_pool.enqueue(
-                        Task(
-                            chat_id=chat_id,
-                            reply_to_message_id=message_id,
-                            text="",
-                            bot=context.bot,
-                            is_voice=True,
-                            voice=voice,
-                            status_message=msg,
-                            req_id=req_id,
-                            created_at=started_at,
-                            trace_id=root_span.trace_id,
-                            parent_span_id=queue_span.span_id,
-                            bot_id=bot_id,
-                            bot_weight=safe_weight,
-                            tts_voice=tts_voice,
-                        )
-                    )
-            except asyncio.QueueFull:
-                await _refund_bound_quota(user_id)
-                logger.warning(
-                    "Worker queue full (bot=%s); rejecting voice request for chat %d",
-                    bot_id,
-                    chat_id,
-                )
-                await _edit_or_ignore(msg, "⚠️ 系統目前排隊請求過多，請稍後再試")
-
+    )
     return {
-        "start": bound_start,
-        "reset_memory": bound_reset_memory,
-        "verify_human": bound_verify_human,
-        "handle_text": bound_handle_text,
-        "handle_voice": bound_handle_voice,
+        "start": handlers.start,
+        "reset_memory": handlers.reset_memory,
+        "verify_human": handlers.verify_human,
+        "handle_text": handlers.handle_text,
+        "handle_voice": handlers.handle_voice,
     }
