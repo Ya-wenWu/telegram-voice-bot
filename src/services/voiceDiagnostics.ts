@@ -389,7 +389,7 @@ export class VoiceAudioDiagnosticLogger {
     this.baselineHeapMb = initialHeap.usedMb;
 
     this.session = {
-      sessionId: `vdiag-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`,
+      sessionId: `vdiag-${Date.now().toString(36)}-${crypto.randomUUID().slice(0, 8)}`,
       startedAt: nowIso,
       updatedAt: nowIso,
       endedAt: null,

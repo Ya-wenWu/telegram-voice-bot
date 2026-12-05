@@ -815,6 +815,8 @@ function countRedisFailOpenLogs(logs: unknown): void {
 }
 
 const CONSTRAINED_RAM_THRESHOLD_MB = 1024;
+/** Default LLM output cap shown in the admin diagnostics view (mirrors compat.py / config.py). */
+const DEFAULT_LLM_OUTPUT_LIMIT = 1024;
 
 interface ServerDeploymentProfile {
   mode: 'constrained_1c1g' | 'high_concurrency';
@@ -2912,7 +2914,7 @@ async function createServer() {
           DAILY_REQUEST_LIMIT: 50,
           TTS_TIMEOUT_SEC: 15,
           FFMPEG_TIMEOUT_SEC: 30,
-          ZEN_MAX_TOKENS: 1024,
+          ZEN_MAX_TOKENS: DEFAULT_LLM_OUTPUT_LIMIT,
         },
         deploymentProfile: detectServerDeploymentProfile(),
         activeBots: [
@@ -3040,7 +3042,6 @@ async function createServer() {
     res.setHeader('X-Bot-Guard-Token', result.humanToken);
     res.json({
       ok: true,
-      token: result.humanToken,
       humanToken: result.humanToken,
       tokenHeader: 'X-Bot-Guard-Token',
       encrypted: true,
