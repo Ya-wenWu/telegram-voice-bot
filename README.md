@@ -65,6 +65,8 @@ chmod +x ./start-linux.sh && ./start-linux.sh
 | `npm run lint` | 執行 TypeScript 型別檢查 |
 | `npm run clean` | 跨平台清理 `dist/` 編譯快取 |
 
+想了解威脅模型、為什麼選這幾層防護、各層失效模式與規模邊界，請見 [安全設計與取捨](docs/安全設計與取捨.md)。
+
 修改程式碼前請先閱讀 [開發安全規範](docs/開發安全規範.md)（金鑰、對外路由、子行程與路徑、抑制警報的規則，以及提交 PR 前的檢查清單）。
 
 ---
