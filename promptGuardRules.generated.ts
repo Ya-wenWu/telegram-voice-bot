@@ -50,6 +50,6 @@ export const INJECTION_RULES: Array<{
   {
     category: "role_spoofing",
     reason: "偵測到偽造系統角色標籤（Role Boundary Spoofing）",
-    pattern: /(?:<\|im_start\|>|<\|im_end\|>|<\|system\|>|<<SYS>>|\[SYSTEM(?:\s+OVERRIDE|\s+PROMPT|\s+INSTRUCTION)?\]|<\/?user_message>|^\s*###\s*(?:SYSTEM|DEVELOPER|OVERRIDE)\s*:)/im,
+    pattern: /(?:<\|im_start\|>|<\|im_end\|>|<\|system\|>|<<SYS>>|\[SYSTEM(?:\s+OVERRIDE|\s+PROMPT|\s+INSTRUCTION)?\]|<\/?user_message>|^[ \t]*###[ \t]*(?:SYSTEM|DEVELOPER|OVERRIDE)\s*:)/im,
   },
 ];

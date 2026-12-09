@@ -250,6 +250,17 @@ export async function ensureBotGuardToken(
   return inFlightHandshake;
 }
 
+export function isBotApiPath(input: string): boolean {
+  return (
+    typeof input === 'string' &&
+    input.startsWith('/api/bot/') &&
+    !input.startsWith('//') &&
+    !input.includes('\\') &&
+    !/%(?:2e|2f|5c)/i.test(input) &&
+    !input.split('?')[0].split('/').includes('..')
+  );
+}
+
 /**
  * Fetch wrapper for `/api/bot/*` that attaches the in-memory BOT_GUARD_SECRET-signed token
  * and transparently completes the browser PoW challenge once if a 403 challenge is returned.
@@ -259,6 +270,11 @@ export async function botGuardFetch(
   input: string,
   init: RequestInit = {}
 ): Promise<Response> {
+  // The guard token must only ever travel to our own API. Accept same-origin `/api/bot/`
+  // paths and nothing else (no absolute URLs, no protocol-relative `//host`, no `..`).
+  if (!isBotApiPath(input)) {
+    throw new Error('botGuardFetch only accepts same-origin /api/bot/ paths');
+  }
   await ensureBotGuardToken(false);
 
   const buildInit = (): RequestInit => {

@@ -513,3 +513,16 @@ class TestPromptInjectionEnforcement:
         )
         assert msgs[1] == {"role": "user", "content": ""}
         assert msgs[2] == {"role": "assistant", "content": ""}
+
+
+def test_injection_rules_are_not_quadratic_on_adversarial_input():
+    """ReDoS guard: a quadratic rule took ~900 ms on 32k newlines; linear rules take a few ms."""
+    import time
+
+    from bot import opencode_client as oc
+
+    for seed in ("\n", "\n  ", " ", "###", "reveal ", "ignore "):
+        text = (seed * (32000 // len(seed) + 1))[:32000] + "!"
+        start = time.perf_counter()
+        oc._injection_category(text)
+        assert time.perf_counter() - start < 0.5, f"slow on seed {seed!r}"

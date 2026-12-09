@@ -1,4 +1,5 @@
 import { resolveClientIp } from './clientIp';
+import { resolveChatId, resolveUserId } from './actorIdentity';
 import 'dotenv/config';
 import { GoogleGenAI, ThinkingLevel } from '@google/genai';
 import { spawn } from 'child_process';
@@ -3082,7 +3083,7 @@ async function createServer() {
   app.get('/api/bot/history', async (req, res) => {
     try {
       const botId = extractBotId(req);
-      const chatId = String(req.query.chatId ?? '123456');
+      const chatId = String(resolveChatId(hasValidWebApiBearerToken(req), req.query.chatId, resolveUserId(false, undefined)));
       const dayKey = typeof req.query.dayKey === 'string' ? req.query.dayKey : undefined;
       const data = await runPythonBridge('history', { botId, chatId, dayKey });
       res.setHeader('Cache-Control', 'no-store');
@@ -3096,7 +3097,7 @@ async function createServer() {
     try {
       const body = req.body ?? {};
       const botId = extractBotId(req, body.botId);
-      const chatId = String(body.chatId ?? '123456');
+      const chatId = String(resolveChatId(hasValidWebApiBearerToken(req), body.chatId, resolveUserId(false, undefined)));
       const dayKey = typeof body.dayKey === 'string' ? body.dayKey : undefined;
       const turns = Array.isArray(body.turns) ? body.turns.slice(-5) : [];
       const data = await runPythonBridge('sync_history', { botId, chatId, dayKey, turns });
@@ -3130,8 +3131,9 @@ async function createServer() {
     }
     try {
       const botId = extractBotId(req, typeof body.botId === 'string' ? body.botId : undefined);
-      const userId = Number(body.userId ?? 123456);
-      const chatId = (body.chatId as string | number | undefined) ?? userId;
+      const authed = hasValidWebApiBearerToken(req);
+      const userId = resolveUserId(authed, body.userId);
+      const chatId = resolveChatId(authed, body.chatId, userId);
       if (rawText.length > MAX_USER_MESSAGE_CHARS * 2) {
         res.status(413).json({
           error: `訊息長度超過安全上限（最多 ${MAX_USER_MESSAGE_CHARS} 字元），請精簡後再送出。`,
@@ -3302,10 +3304,9 @@ async function createServer() {
           return;
         }
         const botId = extractBotId(req);
-        const userIdHeader = Number.parseInt(String(req.headers['x-voice-user-id'] ?? '123456'), 10);
-        const userId = Number.isFinite(userIdHeader) ? userIdHeader : 123456;
-        const chatIdHeader = String(req.headers['x-voice-chat-id'] ?? '').trim();
-        const chatId = chatIdHeader || userId;
+        const authed = hasValidWebApiBearerToken(req);
+        const userId = resolveUserId(authed, Number.parseInt(String(req.headers['x-voice-user-id'] ?? '123456'), 10));
+        const chatId = resolveChatId(authed, String(req.headers['x-voice-chat-id'] ?? '').trim(), userId);
         const mimeType = String(req.headers['x-voice-mime-type'] ?? req.headers['content-type'] ?? 'audio/webm');
         const isVoice = String(req.headers['x-voice-is-voice'] ?? 'true') !== 'false';
         const sessionId = String(req.headers['x-voice-session-id'] ?? '').slice(0, 64);
@@ -3350,8 +3351,9 @@ async function createServer() {
     }
     try {
       const botId = extractBotId(req, typeof body.botId === 'string' ? body.botId : undefined);
-      const userId = Number(body.userId ?? 123456);
-      const chatId = (body.chatId as string | number | undefined) ?? userId;
+      const authed = hasValidWebApiBearerToken(req);
+      const userId = resolveUserId(authed, body.userId);
+      const chatId = resolveChatId(authed, body.chatId, userId);
       const mimeType = String(body.mimeType ?? 'audio/webm');
       const clientTranscript = sanitizeUserInput(
         String(body.clientTranscript ?? ''),
