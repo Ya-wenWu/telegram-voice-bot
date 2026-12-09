@@ -1,3 +1,4 @@
+import { resolveClientIp } from './clientIp';
 import 'dotenv/config';
 import { GoogleGenAI, ThinkingLevel } from '@google/genai';
 import { spawn } from 'child_process';
@@ -1278,11 +1279,7 @@ async function executeConversationPipeline(params: {
 }
 
 function getClientIp(req: express.Request): string {
-  const fwd = req.headers['x-forwarded-for'];
-  if (typeof fwd === 'string' && fwd.trim()) {
-    return fwd.split(',')[0].trim();
-  }
-  return req.ip || req.socket.remoteAddress || 'unknown';
+  return resolveClientIp(req);
 }
 
 function timingSafeEqualStr(a: string, b: string): boolean {

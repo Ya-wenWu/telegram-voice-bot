@@ -12,7 +12,7 @@
     "clean": "node -e \"import('fs').then(fs=>{fs.rmSync('dist',{recursive:true,force:true});fs.rmSync('server.js',{force:true});})\"",
     "lint": "tsc --noEmit",
     "gen:guard": "tsx scripts/gen-prompt-guard-rules.ts",
-    "test:guard": "tsx scripts/gen-prompt-guard-rules.ts --check && tsx scripts/check-prompt-guard.ts"
+    "test:guard": "tsx scripts/gen-prompt-guard-rules.ts --check && tsx scripts/check-prompt-guard.ts && tsx scripts/check-client-ip.ts"
   },
   "dependencies": {
     "@google/genai": "3.6.1",
