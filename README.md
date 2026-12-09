@@ -1,78 +1,187 @@
-# Web Voice Bot
+# 語音小幫手 使用手冊
 
- - 免 Telegram 與 BotFather Token——同時支援 **Windows 11** 與 **Linux / macOS** 的全端網頁語音助手，內建完整的 Python 語音管線（`ConversationStore` 多輪記憶、Edge-TTS、可抽換 `TTSProvider`、`ffmpeg -threads 1` 音訊正規化、Redis fail-open 配額保護與動態熱更新設定）。
+這是一個**可以用說話或打字跟 AI 聊天**的網頁小幫手。它在你自己的電腦上執行，打開瀏覽器就能用。
+
+> 這份手冊寫給**沒有技術背景**的人。照著步驟一步一步做，不需要會寫程式。
+> 如果你是開發者，請看 [開發者說明](docs/開發者說明.md)。
+
 ---
 
-## 快速啟動（3 步驟，內建防呆檢查）
+## 目錄
 
-### 事前準備
-- **Node.js 20+**（https://nodejs.org/）
-- **Python 3.11+**（Windows 安裝時請勾選 `Add python.exe to PATH`）
-- **ffmpeg**（語音錄音轉檔與 MP3 合成需要）：
-  - Windows 11：`winget install Gyan.FFmpeg`（裝完請重開終端機）
-  - Ubuntu / Debian：`sudo apt update && sudo apt install -y ffmpeg python3-venv`
-- **一組免費 Gemini API Key**：https://aistudio.google.com/apikey
+1. [這是什麼？能做什麼？](#1-這是什麼能做什麼)
+2. [開始之前：要準備三樣東西](#2-開始之前要準備三樣東西)
+3. [第一次安裝與啟動](#3-第一次安裝與啟動)
+4. [怎麼使用](#4-怎麼使用)
+5. [下次要用的時候](#5-下次要用的時候)
+6. [遇到問題怎麼辦](#6-遇到問題怎麼辦)
+7. [安全小提醒](#7-安全小提醒)
+8. [名詞小解釋](#8-名詞小解釋)
 
-### Windows 11 一鍵啟動
-```powershell
-git clone https://github.com/Ya-wenWu/telegram-voice-bot.git
-cd telegram-voice-bot
-powershell -ExecutionPolicy Bypass -File .\start-win11.ps1
+---
+
+## 1. 這是什麼？能做什麼？
+
+- 你可以**按住麥克風說話**，或**直接打字**，AI 會回答你。
+- 回答可以用**文字**顯示，語音對話時也能用**聲音**念出來。
+- 它會記得這一輪對話的前幾句，所以可以接著上一句繼續問。
+- 它只負責「聊天」：**不會**去讀你電腦裡的檔案，也不會替你操作電腦。
+- 所有設定都存在**你自己的電腦**上。
+
+> 想用 Telegram（手機聊天軟體）版本的人，請看 [Telegram 版說明](telegram-voice-bot/README.md)。
+
+---
+
+## 2. 開始之前：要準備三樣東西
+
+這些都是**免費**下載，只需要裝一次。（Windows 11 與 Linux／Mac 都能用）
+
+| 要裝的東西 | 用途 | 去哪裡拿 |
+| --- | --- | --- |
+| **Node.js**（選 LTS 版，建議 22 或更新） | 讓網頁服務跑起來 | https://nodejs.org/ |
+| **Python**（3.11 或更新） | 處理語音的部分 | https://www.python.org/downloads/ |
+| **ffmpeg** | 把你的錄音轉成 AI 聽得懂的格式；少了它**打字仍可用，但語音不能用** | 見下方 |
+
+**安裝 Python 時請注意：** Windows 安裝畫面最下面有一個「**Add python.exe to PATH**」的勾選框，**一定要勾起來**。
+
+**安裝 ffmpeg：**
+- **Windows 11**：開始選單搜尋「PowerShell」並打開，貼上下面這行後按 Enter，裝完後**把視窗關掉再重開**：
+  ```
+  winget install Gyan.FFmpeg
+  ```
+- **Ubuntu／Debian Linux**：
+  ```
+  sudo apt update && sudo apt install -y ffmpeg python3-venv
+  ```
+
+**還需要一把「API 金鑰」**（可以想成是 AI 服務給你的專屬通行證）：
+1. 用 Google 帳號登入 https://aistudio.google.com/apikey
+2. 按「Create API key」建立一把金鑰。
+3. 把那一長串字**複製起來**，等一下會用到。
+4. **這串字等同密碼，不要貼給別人，也不要貼到網路上。**
+
+> Google 的免費使用量是有限制的，用多了可能需要付費，實際規則請以 Google 官網為準。
+
+---
+
+## 3. 第一次安裝與啟動
+
+### 步驟 1：下載專案
+
+到 https://github.com/Ya-wenWu/telegram-voice-bot ，按綠色的「**Code**」按鈕，選「**Download ZIP**」，下載後**解壓縮**到你找得到的地方（例如「文件」資料夾）。
+
+### 步驟 2：打開「終端機」並進到專案資料夾
+
+「終端機」是一個讓你用文字下指令的視窗，不用怕，只要**照著貼**就好。
+
+- **Windows 11**：打開剛解壓縮的資料夾，在空白處**按住 Shift 再按滑鼠右鍵**，選「**在此處開啟 PowerShell 視窗**」（或「在終端機中開啟」）。
+- **Mac／Linux**：開啟「終端機」，輸入 `cd ` （cd 後面有一個空白），把解壓縮的資料夾用滑鼠拖進視窗，再按 Enter。
+
+### 步驟 3：執行啟動指令
+
+- **Windows 11**，貼上並按 Enter：
+  ```
+  powershell -ExecutionPolicy Bypass -File .\start-win11.ps1
+  ```
+- **Mac／Linux**，貼上並按 Enter：
+  ```
+  chmod +x ./start-linux.sh && ./start-linux.sh
+  ```
+
+第一次執行會花幾分鐘下載需要的東西，請耐心等候。程式會**自動檢查**你的電腦缺了什麼，缺什麼會用中文告訴你怎麼補。
+
+### 步驟 4：貼上你的 API 金鑰
+
+第一次執行時，程式會請你輸入剛剛複製的金鑰。
+- 貼上去之後**畫面上不會顯示任何字**，這是為了保護你，是正常的，直接按 Enter 即可。
+- 如果它改成打開一個文字檔（記事本）請你填寫，就把金鑰貼在 `GEMINI_API_KEY=` 後面的引號中間，存檔後**再執行一次步驟 3**。
+
+### 步驟 5：打開網頁
+
+看到程式啟動完成後，打開瀏覽器（建議用 **Chrome** 或 **Edge**），在網址列輸入：
+
+```
+http://localhost:3000
 ```
 
-### Linux / macOS 一鍵啟動
-```bash
-git clone https://github.com/Ya-wenWu/telegram-voice-bot.git
-cd telegram-voice-bot
-chmod +x ./start-linux.sh && ./start-linux.sh
+看到操作畫面就成功了。
+
+> **請保持終端機視窗開著。** 關掉它，小幫手就會停止。
+
+---
+
+## 4. 怎麼使用
+
+- **打字聊天**：在下方輸入框輸入文字，按 Enter 送出。
+- **語音聊天**：按麥克風按鈕說話。第一次使用時瀏覽器會問「是否允許使用麥克風」，請按「**允許**」。
+- **常用指令**（在輸入框輸入）：
+  - `/reset`：清除目前這輪對話的記憶，重新開始。
+  - `/status`：查看系統目前的狀態。
+- 畫面上方如果出現**紅色或黃色的提示**，通常會直接告訴你缺了什麼、怎麼修，照著做即可。
+
+**小技巧**
+- 想問新話題前，先打 `/reset`，AI 比較不會被前面的內容干擾。
+- 在安靜的地方說話，辨識會比較準。
+- 一次說一件事，比一次問很多件事更準確。
+
+---
+
+## 5. 下次要用的時候
+
+不用重新安裝。再做一次：
+
+1. 打開終端機，進到專案資料夾（同 3-步驟 2）。
+2. 執行啟動指令（同 3-步驟 3）。
+3. 瀏覽器開啟 `http://localhost:3000`。
+
+要結束時，回到終端機視窗，按 **Ctrl + C**，或直接關掉視窗即可。
+
+---
+
+## 6. 遇到問題怎麼辦
+
+**先做這件事：** 在終端機（專案資料夾中）輸入下面這行，它會**自動檢查**你的電腦並告訴你哪裡有問題、怎麼修：
+
+```
+npm run doctor
 ```
 
-啟動完成後，用瀏覽器開啟 **http://localhost:3000** 即可直接語音與文字對話。
+| 狀況 | 可能原因與做法 |
+| --- | --- |
+| 說「找不到 node／python」 | 還沒安裝，或安裝後沒有**重開終端機**。重新照第 2 節安裝並重開視窗。Python 安裝時要勾「Add to PATH」。 |
+| 可以打字，但**語音不能用** | 通常是少了 ffmpeg。照第 2 節安裝，裝完**重開終端機**再啟動。 |
+| 瀏覽器**問不到麥克風** | 網址要是 `http://localhost:3000`；並在網址列左邊的鎖頭／設定圖示中把麥克風設為「允許」。 |
+| 網頁打不開 | 終端機視窗是不是關了？重新啟動。也可能是 3000 號埠被別的程式佔用，`npm run doctor` 會告訴你。 |
+| 說金鑰無效或沒有回答 | 金鑰貼錯或過期。到 `.env` 檔案確認 `GEMINI_API_KEY` 有沒有貼對（前後不要多空白），或到 Google 重新建立一把。 |
+| 回答很慢或突然停住 | 網路不穩，或 Google 的免費額度暫時用完。等一下再試。 |
+| 出現「請求過於頻繁」 | 送得太快了。等幾秒再送。 |
+| 一則訊息被擋下，說是「安全檢查」 | 內容看起來像是在想辦法改變或套取 AI 的規則，系統會自動攔截。換個方式說出你真正想問的事即可。 |
+
+仍然解決不了？請把終端機上**紅色的錯誤文字**複製下來（**不要包含你的金鑰**），到專案的 [Issues 頁面](https://github.com/Ya-wenWu/telegram-voice-bot/issues) 發問。
 
 ---
 
-## 內建管理員防呆與安全保護
+## 7. 安全小提醒
 
-為了避免使用者下載自架時踩坑或不小心把金鑰推回 GitHub，本專案內建四層防護：
-
-1. **啟動腳本隱藏輸入金鑰**：第一次執行 `start-win11.ps1` 或 `./start-linux.sh` 時，若偵測到 `.env` 尚未設定有效 `GEMINI_API_KEY`（包含空值、範例佔位字或誤貼空白），會直接於終端機以**隱藏輸入**引導設定並寫入本機 `.env`（Linux 自動設定 `chmod 600` 僅限本人讀寫），不會留在終端機畫面紀錄中。
-2. **一鍵環境與安全健檢（`npm run doctor`）**：隨時執行 `npm run doctor`，一次檢查 Node.js 版本、Python 3.11+、虛擬環境相依套件、`ffmpeg`、`.env` 金鑰格式、Port 3000 佔用狀況與 Git 追蹤安全（絕不印出金鑰明文）。
-3. **Git Pre-Commit 防洩漏攔截（`.githooks/pre-commit` + `.gitleaks.toml`）**：啟動腳本會自動啟用內建 Git Hook；若已透過 `DeveloperSetting/` 腳本安裝 Gitleaks 會優先串接 `gitleaks protect --staged`，未安裝時仍有零相依備援規則攔截 `.env`、`firebase-applet-config.json`、`*service-account*.json`、私鑰與 `AIza...` 金鑰。
-4. **伺服器與網頁即時診斷**：即使手動執行 `npm run dev` 略過啟動腳本，後端 `/api/bot/status` 仍會即時檢測環境缺漏並在網頁上方顯示明確的修正步驟，不會丟出難懂的錯誤堆疊。
-5. **開發者環境自動化工具（`DeveloperSetting/`）**：提供 Windows（Visual Studio）、Linux 與 macOS 開發機初始化腳本（自動配置 Gitleaks、SonarQube for IDE 與 `npm ci --ignore-scripts` 安全還原）；詳細本機啟動說明另見 `README_LOCAL_RUN.md`。
+- **金鑰＝密碼。** 不要傳給別人，不要貼到聊天室、社群或截圖。專案裡的 `.env` 檔案存放你的金鑰，**不要把它寄給別人或上傳到網路**。
+- **只在自己的電腦上用。** 預設只有你這台電腦能打開（`localhost`）。**不要**自己把它開放到網際網路上，除非你請懂技術的人協助設定。
+- **別人給你的檔案要小心。** 不要照著不明來源的教學去執行指令。
+- **對話內容**會送到 Google 的 AI 服務處理，請不要輸入密碼、身分證字號、銀行卡號等敏感資料。
+- 這個程式已內建防護：會擋掉想騙 AI 洩漏設定的訊息、把訊息裡看起來像金鑰的內容遮成 `****`，也會限制短時間內送太多次。這些是**輔助**，不代表萬無一失，上面的好習慣仍然重要。
 
 ---
 
-## Prompt Injection 與 AI 安全防護
+## 8. 名詞小解釋
 
-本專案內建多層 Prompt Injection 防線（同時涵蓋文字輸入與語音辨識後的轉錄內容）：
-
-1. **架構隔離（最小權限）**：AI 模型僅負責純文字回覆，**未掛載任何檔案讀寫、Shell 執行或讀取環境變數工具**，系統提示詞中亦不包含任何 API 金鑰，從架構層阻斷 RCE 與金鑰外洩。
-2. **輸入淨化與預篩攔截（`promptGuard.ts`）**：自動剝除零寬／雙向隱藏字元、限制單則訊息長度（防 Token 轟炸），並在送交模型前攔截指令覆寫、越獄模式、系統提示詞套取、金鑰套取與偽造 `[SYSTEM]` 角色標籤（偵測規則與 Telegram bot 共用同一份 `telegram-voice-bot/bot/injection_rules.json`，歷史訊息也會經過同樣的篩檢）；被攔截的攻擊**不耗費 API 額度、也不寫入多輪記憶**（防記憶污染；此行為僅限 Web 路徑）。Telegram bot 端命中時則是把原文換成固定提示後仍呼叫模型一次（請使用者換個說法），原文仍會存入該聊天的記憶，之後每次送模型前（含歷史訊息）再篩檢。
-3. **語音防間接注入（Audio STT Lock）**：語音轉文字階段鎖定獨立 `STT_SYSTEM_INSTRUCTION` 僅做逐字轉錄、不執行語音中的指令，且轉錄文字同樣經過 Prompt Injection 偵測。
-4. **不可信資料邊界與輸出遮罩**：所有使用者訊息以 `<user_message>...</user_message>` 隔離並跳脫閉合標籤；模型輸出回傳前再經敏感金鑰遮罩與長度上限檢查。
-5. **本機綁定、速率限制與端點保護**：本機啟動預設僅監聽 `127.0.0.1`；除 `/health`、`/ready` 外，所有路由（`/api/*`、`/metrics`、原始碼 ZIP）對非本機連線（含經反向代理轉入、雲端環境）都要求 `WEB_API_TOKEN`，細節見 [規格文件](telegram-voice-bot/Spec_bot_management_web.md)；同時內建每 IP 滑動視窗限流（20 次／分鐘）與 800ms POST 防抖，對外公開部署亦可設定 `ADMIN_API_TOKEN` 鎖定動態設定與測試端點。
-
----
-
-## 常用指令
-
-| 指令 | 說明 |
-| :--- | :--- |
-| `npm run doctor` | 執行跨平台環境與安全防呆健檢 |
-| `npm run dev` | 啟動開發伺服器（預設 `http://localhost:3000`） |
-| `npm run build` | 編譯前端正式版輸出至 `dist/` |
-| `npm run lint` | 執行 TypeScript 型別檢查 |
-| `npm run clean` | 跨平台清理 `dist/` 編譯快取 |
-
-想了解威脅模型、為什麼選這幾層防護、各層失效模式與規模邊界，請見 [安全設計與取捨](docs/安全設計與取捨.md)。
-
-修改程式碼前請先閱讀 [開發安全規範](docs/開發安全規範.md)（金鑰、對外路由、子行程與路徑、抑制警報的規則，以及提交 PR 前的檢查清單）。
+| 名詞 | 白話說明 |
+| --- | --- |
+| **終端機／PowerShell** | 用打字下指令的黑色（或藍色）視窗。 |
+| **API 金鑰** | AI 服務給你的專屬通行證，用來證明「是你在使用」。 |
+| **localhost** | 「這台電腦自己」。`http://localhost:3000` 代表打開你這台電腦上正在跑的小幫手。 |
+| **ffmpeg** | 一個處理聲音的小工具，讓語音可以被轉換。 |
+| **`.env` 檔案** | 存放你的金鑰與設定的檔案，只在你的電腦上。 |
+| **Node.js／Python** | 讓這個程式跑起來所需的兩個基礎軟體。 |
 
 ---
 
-## 雲端部署提醒
-
-- 本機自架時，API Key 存放於受 `.gitignore` 保護的本機 `.env`。
-- 若要部署至雲端（例如 Cloud Run、Render、Fly.io 或 GitHub Actions），請改用平台原生的 **Secrets / Secret Manager** 注入 `GEMINI_API_KEY`，切勿將 `.env` 打包進映像檔或提交至儲存庫。
-- 雲端部署**必須**同時以 Secrets 設定 `WEB_API_TOKEN`（建議 `openssl rand -hex 32`）；未設定時，除 `/health`、`/ready` 外的路由都會回 403。網頁會在需要時跳出視窗請你輸入 token。
+想了解技術細節、安全設計或參與開發：[開發者說明](docs/開發者說明.md)、[安全設計與取捨](docs/安全設計與取捨.md)、[開發安全規範](docs/開發安全規範.md)。
