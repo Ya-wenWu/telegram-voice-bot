@@ -2,6 +2,7 @@
 
 | 日期 | 修改內容名稱 | 修改內容大綱 | 修改者 | 註記 |
 |---|---|---|---|---|
+| 2026-12-10 | v1.9.0 Security Hardening Release | 納入 prompt injection 共用規則與攔截、機密遮蔽（`****`）、供應鏈防護（`--ignore-scripts`、Python 雜湊鎖定、惡意版本掃描、簽章稽核）、BotGuard 與 handlers 複雜度重構；新增 docs/安全設計與取捨.md；Release 流程改為先通過 CI、建置 dist／來源包／SBOM／SHA256SUMS。 | agent | httpx 維持 >=0.28.1（python-telegram-bot 要求 <0.29）；僅以 tag 觸發發版 |
 | 2026-11-19 | v1.8.0 Issue #24/#25/#26 Spec Implementation | 完成 Issue #24 剩餘項目：將語音下載與轉錄移入 WorkerPool 消除隊頭阻塞、導入 `contextvars` 跨模組 `req_id` 追蹤與 `deploy/telegram-voice-bot.service` 系統級 unit；實作 Issue #25 可抽換 `TTSProvider` 介面（支援 `edge` / `openai` / `piper`）；實作 Issue #26 有界多輪對話記憶（`ConversationStore` + `/reset` 指令與 `ZEN_MAX_TOKENS` 上限）。 | agent | pytest 136 passed (覆蓋率 81%)；ruff/mypy 全數通過 |
 | 2026-11-19 | v1.7.2 Runtime Verification & Stability Hardening | 補齊初步運行測試與文件更新；修正 InvalidToken 啟動異常導致 stderr 洩漏明文 Token 與鎖檔未釋放問題；新增 `main.py --check` 預檢、延遲建立執行目錄並支援 `STATE_DIR`（相容 `ProtectHome=true`）與啟動清理殘留暫存檔；將語音轉錄改為直接串流檔案路徑；`WorkerPool` 加入有界佇列背壓、`TTS_TIMEOUT_SEC` 逾時降級、`ffmpeg -threads 1` + 逾時強制終止與 `Semaphore(1)`、1.0s 編輯節流與 15s 優雅停機排空；修正 `ZEN_API_BASE` 尾端斜線正規化並新增回歸測試。 | agent | 對應 Issue #24 穩定性項目；保留既有歷史紀錄；pytest/ruff/mypy 全數通過 |
 | 2026-11-19 | Documentation Consistency Fix | 統一 README.md 與 .env.example 的 provider-neutral 設定說明；補齊 TTS、ZEN 與 Whisper 設定；修正重複設定鍵與 TokenRedactingFormatter 文件引用。 | claudeyw | 僅文件變更；內建預設值以 bot/config.py 為準 |
