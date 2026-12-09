@@ -28,8 +28,18 @@ from bot.config import (
 from bot.logging_context import req_id_var
 from bot.memory import ConversationStore
 from bot.observability import metrics, start_span
-from bot.opencode_client import chat, chat_stream, tts
-from bot.redis_client import create_ffmpeg_semaphore, create_tts_semaphore
+from bot.opencode_client import (
+    INJECTION_BLOCKED_REPLY,
+    chat,
+    chat_stream,
+    is_injection_attempt,
+    tts,
+)
+from bot.redis_client import (
+    create_ffmpeg_semaphore,
+    create_tts_semaphore,
+    refund_daily_quota,
+)
 from bot.whisper import transcribe
 
 logger = logging.getLogger(__name__)
@@ -68,6 +78,7 @@ class Task:
     bot_id: str = "default"
     bot_weight: int = 1
     tts_voice: str | None = None
+    user_id: int | None = None  # quota owner; falls back to chat_id (private chats)
 
 
 async def _typing_loop(bot: Bot, chat_id: int, stop_event: asyncio.Event) -> None:
@@ -529,6 +540,23 @@ class WorkerPool:
                 logger.debug("Failed to edit status message", exc_info=True)
         return text
 
+    async def _refuse_injection(self, task: Task) -> None:
+        """Answer a detected injection attempt without calling the model.
+
+        Nothing is written to conversation memory and the quota unit charged on admission is
+        returned, so the attempt costs neither tokens nor the user's daily allowance.
+        """
+        await self._safe_send(
+            task.bot, task.chat_id, INJECTION_BLOCKED_REPLY, task.reply_to_message_id
+        )
+        if task.status_message is not None:
+            try:
+                await task.status_message.delete()
+            except Exception:
+                logger.debug("Failed to delete status message", exc_info=True)
+        owner = task.user_id if task.user_id is not None else task.chat_id
+        await refund_daily_quota(owner, bot_id=task.bot_id)
+
     async def _process(self, task: Task) -> None:
         with start_span(
             "worker.process",
@@ -559,6 +587,10 @@ class WorkerPool:
             if transcribed is None:
                 return
             user_text = transcribed
+
+        if is_injection_attempt(user_text):
+            await self._refuse_injection(task)
+            return
 
         stop_event = asyncio.Event()
         typing_task = asyncio.create_task(_typing_loop(task.bot, chat_id, stop_event))

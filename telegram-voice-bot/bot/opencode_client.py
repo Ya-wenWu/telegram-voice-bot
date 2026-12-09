@@ -102,6 +102,22 @@ def screen_user_text(text: str) -> str:
     return cleaned
 
 
+INJECTION_BLOCKED_REPLY = "⚠️ 這則訊息看起來是想改變或探取助理的規則，已被安全檢查攔截。請換個方式描述你的需求。"
+
+
+def is_injection_attempt(text: str) -> bool:
+    """True when ``text`` matches a high-confidence injection rule.
+
+    Callers use it to refuse BEFORE any model call (no quota spent, nothing stored), the same
+    behaviour as the web path. ``screen_user_text`` remains as defence in depth for history.
+    """
+    category = _injection_category(sanitize_user_text(text))
+    if category is not None:
+        logger.warning("Prompt-injection-like input blocked (category=%s)", category)
+        return True
+    return False
+
+
 def screen_assistant_text(text: str) -> str:
     """Stored assistant turns come back as history; replace one that looks like an injection
     attempt. Everything that would be sent is inspected (the user-message length cap is not

@@ -328,6 +328,7 @@ class _BotHandlers:
                         created_at=request.started_at,
                         trace_id=request.root_span.trace_id,
                         parent_span_id=queue_span.span_id,
+                        user_id=request.user_id,
                         **task_fields,
                         **self.ctx.task_extras(),
                     )
