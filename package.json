@@ -12,6 +12,7 @@
     "clean": "node -e \"import('fs').then(fs=>{fs.rmSync('dist',{recursive:true,force:true});fs.rmSync('server.js',{force:true});})\"",
     "lint": "tsc --noEmit",
     "gen:guard": "tsx scripts/gen-prompt-guard-rules.ts",
+    "test:unit": "tsx --test tests/unit/*.test.ts",
     "test:guard": "tsx scripts/gen-prompt-guard-rules.ts --check && tsx scripts/check-prompt-guard.ts && tsx scripts/check-client-ip.ts && tsx scripts/check-guard-perf.ts && tsx scripts/check-bot-guard-fetch.ts && tsx scripts/check-actor-identity.ts"
   },
   "dependencies": {
