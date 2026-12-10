@@ -14,7 +14,7 @@
 export const DEFAULT_ACTOR_USER_ID = 123456;
 
 export function configuredActorId(env: NodeJS.ProcessEnv = process.env): number {
-  const n = Number.parseInt((env.WEB_ACTOR_USER_ID || '').trim(), 10);
+  const n = Number.parseInt((env.WEB_ACTOR_USER_ID ?? '').trim(), 10);
   return Number.isSafeInteger(n) && n > 0 ? n : DEFAULT_ACTOR_USER_ID;
 }
 

@@ -17,7 +17,7 @@ export interface IpRequest {
 }
 
 export function isTrustedProxyConfigured(env: NodeJS.ProcessEnv = process.env): boolean {
-  const v = (env.TRUST_PROXY || '').trim().toLowerCase();
+  const v = (env.TRUST_PROXY ?? '').trim().toLowerCase();
   return v === '1' || v === 'true';
 }
 
