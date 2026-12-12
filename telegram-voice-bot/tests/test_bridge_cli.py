@@ -245,7 +245,9 @@ class TestSensitiveOutputIsMasked:
         assert saved["ok"] is True
         result = prepare(configured, "/status", userId=135791, chatId="c")
         assert "白名單：****（共 2 個）" in result["reply"]
-        _, rejected = configured("check_access", {"userId": 246802, "chatId": "c", "text": "hi"})
+        _, rejected = configured(
+            "check_access", {"userId": 246802, "chatId": "c", "text": "hi"}
+        )
         assert not rejected.get("rejected")
 
     def test_masked_count_hides_content_and_length(self, bridge_env):

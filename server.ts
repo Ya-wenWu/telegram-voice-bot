@@ -1,5 +1,6 @@
 import { resolveClientIp } from './clientIp';
 import { isAllowlistChange } from './adminAllowlist';
+import { createAdminRateLimiter } from './adminRateLimit';
 import { resolveChatId, resolveUserId } from './actorIdentity';
 import 'dotenv/config';
 import { GoogleGenAI, ThinkingLevel } from '@google/genai';
@@ -2867,6 +2868,8 @@ async function createServer() {
   });
   app.use('/api/bot', botGuardMiddleware);
 
+  const adminRateLimiter = createAdminRateLimiter(getClientIp);
+
   app.get('/api/bot/status', async (_req, res) => {
     const keyCheck = inspectGeminiKeyConfig();
     const nodeMajor = Number.parseInt(process.versions.node.split('.')[0], 10);
@@ -3078,7 +3081,7 @@ async function createServer() {
     }
   });
 
-  app.post('/api/bot/bots', async (req, res) => {
+  app.post('/api/bot/bots', adminRateLimiter, async (req, res) => {
     if (!verifyOptionalAdminToken(req, res)) return;
     const body = (req.body ?? {}) as Record<string, unknown>;
     try {
@@ -3121,7 +3124,7 @@ async function createServer() {
     }
   });
 
-  app.post('/api/bot/config', async (req, res) => {
+  app.post('/api/bot/config', adminRateLimiter, async (req, res) => {
     if (!verifyOptionalAdminToken(req, res)) return;
     const body = (req.body ?? {}) as Record<string, unknown>;
     if (isAllowlistChange(body) && !verifyRequiredAdminToken(req, res)) return;
@@ -3398,7 +3401,7 @@ async function createServer() {
     }
   });
 
-  app.post('/api/bot/run-tests', async (req, res) => {
+  app.post('/api/bot/run-tests', adminRateLimiter, async (req, res) => {
     if (!verifyOptionalAdminToken(req, res)) return;
     try {
       const data = await runPythonBridge('tests');

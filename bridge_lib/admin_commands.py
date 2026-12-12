@@ -9,7 +9,12 @@ import sys
 import time
 from pathlib import Path
 
-from bridge_lib.botstate import load_state, parse_allowed_ids, sanitize_bot_id, save_state
+from bridge_lib.botstate import (
+    load_state,
+    parse_allowed_ids,
+    sanitize_bot_id,
+    save_state,
+)
 from bridge_lib.compat import (
     ACTIVE_PROFILE,
     BOT_REPO,
@@ -25,7 +30,9 @@ logger = logging.getLogger(__name__)
 def public_config(cfg: dict) -> dict:
     """Config safe to return to the browser: the allowlist is shown only as a masked count."""
     safe = dict(cfg)
-    safe["ALLOWED_USER_IDS"] = masked_count(parse_allowed_ids(str(cfg.get("ALLOWED_USER_IDS", ""))))
+    safe["ALLOWED_USER_IDS"] = masked_count(
+        parse_allowed_ids(str(cfg.get("ALLOWED_USER_IDS", "")))
+    )
     return safe
 
 
