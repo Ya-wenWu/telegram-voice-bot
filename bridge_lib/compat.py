@@ -154,8 +154,19 @@ for _handler in logging.getLogger().handlers:
 
 ACTIVE_PROFILE = resolve_deployment_profile()
 
+# The web console's allowlist starts from the operator's own ALLOWED_USER_IDS env value and is
+# empty (deny-all) when unset. It must never default to a guessable id.
+# (.env is already loaded into os.environ by the bot.* imports above; bad entries are dropped.)
+ENV_ALLOWED_USER_IDS = ",".join(
+    part.strip()
+    for part in os.environ.get("ALLOWED_USER_IDS", "").split(",")
+    if part.strip().isdigit()
+)
+# Former built-in default; a saved state that still holds exactly this was never configured.
+LEGACY_DEFAULT_ALLOWLIST = "123456"
+
 DEFAULT_CONFIG: dict[str, str | int] = {
-    "ALLOWED_USER_IDS": "123456",
+    "ALLOWED_USER_IDS": ENV_ALLOWED_USER_IDS,
     "TTS_PROVIDER": "edge",
     "TTS_VOICE": "zh-TW-HsiaoChenNeural",
     "BOT_WORKERS": ACTIVE_PROFILE.bot_workers,

@@ -380,8 +380,9 @@ export function BotLiveConsole() {
   const [managingBots, setManagingBots] = useState(false);
   const [botManageNotice, setBotManageNotice] = useState<string | null>(null);
 
-  const [userIdInput, setUserIdInput] = useState('123456');
-  const activeChatId = userIdInput.trim() || '123456';
+  const [userIdInput, setUserIdInput] = useState('');
+  // Empty means "let the server use the operator's own id"; there is no built-in default id.
+  const activeChatId = userIdInput.trim() || 'local';
   const storageChatKey =
     activeBotId === 'default' ? activeChatId : `${activeBotId}:${activeChatId}`;
   const [messageInput, setMessageInput] = useState('');
@@ -391,7 +392,7 @@ export function BotLiveConsole() {
   const [sendingStage, setSendingStage] = useState('');
   const [sendingElapsedSec, setSendingElapsedSec] = useState(0);
   const [turns, setTurns] = useState<ChatTurnItem[]>(
-    () => ConversationRepository.loadToday('123456').retained
+    () => ConversationRepository.loadToday('local').retained
   );
   const [retentionNotice, setRetentionNotice] = useState<string | null>(null);
   const [liveLogs, setLiveLogs] = useState<string[]>([]);
@@ -835,7 +836,7 @@ export function BotLiveConsole() {
         body: JSON.stringify({
           botId: activeBotId,
           userId: resolvedUserId,
-          chatId: resolvedUserId || 123456,
+          chatId: resolvedUserId || undefined,
           text,
           isVoice: voiceReplyEnabled,
           _hp: honeypotValue,
@@ -882,7 +883,7 @@ export function BotLiveConsole() {
       const audioUrl = data.audioBase64
         ? `data:${data.audioMimeType || 'audio/mpeg'};base64,${data.audioBase64}`
         : null;
-      const rawChatKey = String(resolvedUserId || 123456);
+      const rawChatKey = String(resolvedUserId || 'local');
       const chatKey = activeBotId === 'default' ? rawChatKey : `${activeBotId}:${rawChatKey}`;
       const todayKey = getLocalDayKey();
 
@@ -969,7 +970,7 @@ export function BotLiveConsole() {
         'Content-Type': 'application/octet-stream',
         'X-Bot-Id': activeBotId,
         'X-Voice-User-Id': String(resolvedUserId),
-        'X-Voice-Chat-Id': String(resolvedUserId || 123456),
+        'X-Voice-Chat-Id': resolvedUserId ? String(resolvedUserId) : '',
         'X-Voice-Mime-Type': mimeType,
         'X-Voice-Is-Voice': String(voiceReplyEnabled),
         ...buildBotGuardHeaders(),
@@ -1077,7 +1078,7 @@ export function BotLiveConsole() {
       const audioUrl = data.audioBase64
         ? `data:${data.audioMimeType || 'audio/mpeg'};base64,${data.audioBase64}`
         : null;
-      const rawChatKey = String(resolvedUserId || 123456);
+      const rawChatKey = String(resolvedUserId || 'local');
       const chatKey = activeBotId === 'default' ? rawChatKey : `${activeBotId}:${rawChatKey}`;
       const item: ChatTurnItem = {
         id: `${Date.now()}-${crypto.randomUUID()}`,
@@ -2225,11 +2226,11 @@ export function BotLiveConsole() {
                   />
                   <button
                     type="button"
-                    onClick={() => setUserIdInput(userIdInput === '123456' ? '999999' : '123456')}
+                    onClick={() => setUserIdInput(userIdInput === '999999' ? '' : '999999')}
                     className="px-2 py-1 text-[11px] font-mono text-slate-600 hover:text-blue-700 border border-slate-200 rounded hover:bg-slate-50 transition-colors cursor-pointer whitespace-nowrap"
-                    title="切換授權帳號 (123456) 與未授權帳號 (999999) 測試白名單"
+                    title="留空＝使用伺服器端設定的授權帳號；切到 999999 可測試未授權帳號被拒"
                   >
-                    {userIdInput === '123456' ? '測未授權' : '切回授權'}
+                    {userIdInput === '999999' ? '切回授權' : '測未授權'}
                   </button>
                 </div>
 
