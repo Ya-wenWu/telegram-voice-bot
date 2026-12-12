@@ -16,7 +16,7 @@
     "test:guard": "tsx scripts/gen-prompt-guard-rules.ts --check && tsx scripts/check-prompt-guard.ts && tsx scripts/check-client-ip.ts && tsx scripts/check-guard-perf.ts && tsx scripts/check-bot-guard-fetch.ts && tsx scripts/check-actor-identity.ts"
   },
   "dependencies": {
-    "@google/genai": "3.6.1",
+    "@google/genai": "3.8.0",
     "@tailwindcss/vite": "4.3.5",
     "@vitejs/plugin-react": "6.3.0",
     "dotenv": "18.0.10",
