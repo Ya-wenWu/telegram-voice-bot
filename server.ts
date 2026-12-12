@@ -1,4 +1,6 @@
 import { resolveClientIp } from './clientIp';
+import { isAllowlistChange } from './adminAllowlist';
+import { createAdminRateLimiter } from './adminRateLimit';
 import { resolveChatId, resolveUserId } from './actorIdentity';
 import 'dotenv/config';
 import { GoogleGenAI, ThinkingLevel } from '@google/genai';
@@ -1401,6 +1403,18 @@ function verifyOptionalAdminToken(req: express.Request, res: express.Response): 
     return false;
   }
   return true;
+}
+
+// Stricter than verifyOptionalAdminToken: refuses when ADMIN_API_TOKEN is not configured at all.
+// Use it for changes that widen who may use the bot (BotGuard is a speed bump, not authentication).
+function verifyRequiredAdminToken(req: express.Request, res: express.Response): boolean {
+  if (!(process.env.ADMIN_API_TOKEN || '').trim()) {
+    res.status(403).json({
+      error: '修改白名單需要先在伺服器設定 ADMIN_API_TOKEN，並於請求帶上 X-Admin-Token。',
+    });
+    return false;
+  }
+  return verifyOptionalAdminToken(req, res);
 }
 
 function hasValidWebApiBearerToken(req: express.Request): boolean {
@@ -2854,6 +2868,8 @@ async function createServer() {
   });
   app.use('/api/bot', botGuardMiddleware);
 
+  const adminRateLimiter = createAdminRateLimiter(getClientIp);
+
   app.get('/api/bot/status', async (_req, res) => {
     const keyCheck = inspectGeminiKeyConfig();
     const nodeMajor = Number.parseInt(process.versions.node.split('.')[0], 10);
@@ -3065,7 +3081,7 @@ async function createServer() {
     }
   });
 
-  app.post('/api/bot/bots', async (req, res) => {
+  app.post('/api/bot/bots', adminRateLimiter, async (req, res) => {
     if (!verifyOptionalAdminToken(req, res)) return;
     const body = (req.body ?? {}) as Record<string, unknown>;
     try {
@@ -3108,9 +3124,10 @@ async function createServer() {
     }
   });
 
-  app.post('/api/bot/config', async (req, res) => {
+  app.post('/api/bot/config', adminRateLimiter, async (req, res) => {
     if (!verifyOptionalAdminToken(req, res)) return;
     const body = (req.body ?? {}) as Record<string, unknown>;
+    if (isAllowlistChange(body) && !verifyRequiredAdminToken(req, res)) return;
     try {
       const data = await runPythonBridge('config', body);
       res.json(data);
@@ -3384,7 +3401,7 @@ async function createServer() {
     }
   });
 
-  app.post('/api/bot/run-tests', async (req, res) => {
+  app.post('/api/bot/run-tests', adminRateLimiter, async (req, res) => {
     if (!verifyOptionalAdminToken(req, res)) return;
     try {
       const data = await runPythonBridge('tests');
