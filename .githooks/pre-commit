@@ -15,7 +15,13 @@ BLOCKED=0
 
 # 0. Run Gitleaks if installed (uses repo .gitleaks.toml automatically)
 if command -v gitleaks >/dev/null 2>&1; then
-  if ! gitleaks protect --staged --verbose --redact; then
+  # `gitleaks protect` was removed in Gitleaks v8.19+/v9; prefer `git --staged`, fall back for old installs.
+  if gitleaks git --help >/dev/null 2>&1; then
+    GL_CMD="gitleaks git --staged --verbose --redact"
+  else
+    GL_CMD="gitleaks protect --staged --verbose --redact"
+  fi
+  if ! $GL_CMD; then
     echo "[防呆攔截] Gitleaks 偵測到疑似敏感資料，已阻擋本次 Commit！" >&2
     BLOCKED=1
   fi

@@ -59,7 +59,10 @@ jobs:
           # (external_directory defaults to ask) blocks the run until the 10-min timeout.
           # Runs on 11/29 and 11/30 hung exactly this way on a bash call touching /tmp/*.
           # Deny what a read-only review never needs, so the agent gets a refusal and moves on.
-          OPENCODE_CONFIG_CONTENT: ${{ format('{{"small_model":"{0}","permission":{{"external_directory":"deny","doom_loop":"deny","question":"deny","edit":"deny","read":{{"*":"allow","*.env":"deny","*.env.*":"deny","*.env.example":"allow"}}}}}}', env.REVIEW_MODEL) }}
+          # bash is denied outright: the agent holds GITHUB_TOKEN and OPENCODE_API_KEY while reading
+          # untrusted diffs, so a prompt-injected diff must not be able to run `printenv` and post it.
+          # webfetch is denied so nothing can be exfiltrated over the network either.
+          OPENCODE_CONFIG_CONTENT: ${{ format('{{"small_model":"{0}","permission":{{"external_directory":"deny","doom_loop":"deny","question":"deny","edit":"deny","bash":"deny","webfetch":"deny","read":{{"*":"allow","*.env":"deny","*.env.*":"deny","*.env.example":"allow"}}}}}}', env.REVIEW_MODEL) }}
           PROMPT: |
             Review this pull request following Staff Engineer standards:
 
