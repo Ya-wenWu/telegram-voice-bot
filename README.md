@@ -1,150 +1,242 @@
-# telegram-voice-bot
+# 語音小幫手 使用手冊
 
-A low-resource Telegram voice bot (1 vCPU / 1.4 GiB host) with text chat, remote
-Whisper transcription, edge-TTS replies, and daily quota enforcement via Redis.
+這是一個**可以用說話或打字跟 AI 聊天**的網頁小幫手。它在你自己的電腦上執行，打開瀏覽器就能用。
 
-## Features
+> 這份手冊寫給**沒有技術背景**的人。照著步驟一步一步做，不需要會寫程式。
+> 如果你是開發者，請看 [開發者說明](docs/開發者說明.md)。
 
-- **Text chat** — replies via OpenCode Zen (DeepSeek) LLM API
-- **Voice messages** — transcribed via Groq `whisper-large-v3-turbo`, then LLM
-  response is synthesized with edge-tts and sent back as MP3 audio
-- **Short sentences spoken** — replies such as "好。" are not dropped by TTS
-- **Daily quotas** — Redis Lua atomic counter with TTL, fail-open, `Asia/Taipei` timezone
-- **Single-worker mode** — `BOT_WORKERS=1`, `CONCURRENT_UPDATES=1` for low-memory hosts
-- **Voice file cap** — `MAX_VOICE_BYTES=10 MB`, downloaded to disk temp dir (not `BytesIO`)
-- **TTS concurrency cap** — max 3 simultaneous edge-tts requests
-- **ffmpeg concat** — re-encodes with `libmp3lame -q:a 4` for reliable MP3 output
-- **Retry/backoff** — 429/5xx retry with `Retry-After` honouring for LLM and transcription
-- **Generic user errors** — internal details never leaked to users
+---
 
-## Requirements
+## 目錄
 
-- Python 3.11+
-- `ffmpeg` and `ffprobe` (≥ 5 recommended)
-- Redis (for daily quotas only)
-- A Telegram bot token from [@BotFather](https://t.me/botfather)
+1. [這是什麼？能做什麼？](#1-這是什麼能做什麼)
+2. [開始之前：要準備三樣東西](#2-開始之前要準備三樣東西)
+3. [第一次安裝與啟動](#3-第一次安裝與啟動)
+4. [怎麼使用](#4-怎麼使用)
+5. [下次要用的時候](#5-下次要用的時候)
+6. [遇到問題怎麼辦](#6-遇到問題怎麼辦)
+7. [安全小提醒](#7-安全小提醒)
+8. [名詞小解釋](#8-名詞小解釋)
+9. [已知限制](#9-已知限制請先知道)
 
-## Installation
+---
 
-```bash
-git clone https://github.com/Ya-wenWu/telegram-voice-bot.git
-cd telegram-voice-bot
-python3 -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
+## 1. 這是什麼？能做什麼？
+
+- 你可以**按住麥克風說話**，或**直接打字**，AI 會回答你。
+- 回答可以用**文字**顯示，語音對話時也能用**聲音**念出來。
+- 它會記得這一輪對話的前幾句，所以可以接著上一句繼續問。
+- 它只負責「聊天」：**不會**去讀你電腦裡的檔案，也不會替你操作電腦。
+- 所有設定都存在**你自己的電腦**上。
+
+### 完整功能清單
+
+網頁最上方有六個分頁，**一般使用者只需要用到第一個「Web Bot」**，其餘是給管理與開發的人。
+
+| 分頁 | 做什麼 | 一般人需要嗎 |
+| --- | --- | --- |
+| **Web Bot** | 文字與語音聊天、查看歷史對話、輸入 `/reset`（清除記憶）與 `/status`（查看狀態）；可新增與切換多個機器人；環境有缺漏時會顯示紅黃色提示與修正步驟；錄音出問題時可開啟「錄音診斷」查看原因並下載日誌 | **需要** |
+| **系統資源** | 即時顯示系統狀況（排隊數量、回應時間、語音處理等待時間等）與告警設定、原始監控數據、供應鏈稽核結果 | 不必 |
+| **Compliance** | 供應商風險盤點、軟體物料清單（SBOM）下載、規範文件匯出 | 不必 |
+| **壓測報告** | 查看效能測試報告（圖表與原文），可下載 | 不必 |
+| **Email / ZIP** | 下載整包專案 ZIP，或用自己的 Google 帳號寄出檔案 | 不必 |
+| **GitHub Explorer** | 貼上 GitHub 專案網址，瀏覽其檔案與內容 | 不必 |
+
+**聊天本身的功能**
+- 文字輸入、語音輸入（按麥克風）。
+- AI 回答以文字顯示，語音對話時以聲音念出。
+- 多輪對話記憶，`/reset` 可清除。
+- 同一個網頁可管理**多個機器人**，各自有獨立的對話。
+- 內建防護：擋下想騙 AI 洩漏規則的訊息、遮蔽疑似金鑰的內容、限制送出速度（細節見第 7、9 節）。
+
+**Telegram 版**（另一個使用方式，見 [Telegram 版說明](telegram-voice-bot/README.md)）：在 Telegram 對機器人傳文字或語音，會收到文字與語音回覆。可用指令：`/start`（開始）、`/reset`（清除記憶）、`/verify`（通過「確認你是真人」的驗證）。另有每日使用上限，以及只有名單內的人才能使用。
+
+> 這份清單是依畫面與程式中**看得到的功能**整理，**不保證涵蓋每一個細節**；進階功能的技術說明在 [開發者說明](docs/開發者說明.md)。
+
+> 想用 Telegram（手機聊天軟體）版本的人，請看 [Telegram 版說明](telegram-voice-bot/README.md)。
+
+---
+
+## 2. 開始之前：要準備三樣東西
+
+這些都是**免費**下載，只需要裝一次。（Windows 11 與 Linux／Mac 都能用）
+
+| 要裝的東西 | 用途 | 去哪裡拿 |
+| --- | --- | --- |
+| **Node.js**（選 LTS 版，建議 22 或更新） | 讓網頁服務跑起來 | https://nodejs.org/ |
+| **Python**（3.11 或更新） | 處理語音的部分 | https://www.python.org/downloads/ |
+| **ffmpeg** | 把你的錄音轉成 AI 聽得懂的格式；少了它**打字仍可用，但語音不能用** | 見下方 |
+
+**安裝 Python 時請注意：** Windows 安裝畫面最下面有一個「**Add python.exe to PATH**」的勾選框，**一定要勾起來**。
+
+**安裝 ffmpeg：**
+- **Windows 11**：開始選單搜尋「PowerShell」並打開，貼上下面這行後按 Enter，裝完後**把視窗關掉再重開**：
+  ```
+  winget install Gyan.FFmpeg
+  ```
+- **Ubuntu／Debian Linux**：
+  ```
+  sudo apt update && sudo apt install -y ffmpeg python3-venv
+  ```
+
+**還需要一把「API 金鑰」**（可以想成是 AI 服務給你的專屬通行證）：
+1. 用 Google 帳號登入 https://aistudio.google.com/apikey
+2. 按「Create API key」建立一把金鑰。
+3. 把那一長串字**複製起來**，等一下會用到。
+4. **這串字等同密碼，不要貼給別人，也不要貼到網路上。**
+
+> Google 的免費使用量是有限制的，用多了可能需要付費，實際規則請以 Google 官網為準。
+
+---
+
+## 3. 第一次安裝與啟動
+
+### 步驟 1：下載專案
+
+到 https://github.com/Ya-wenWu/telegram-voice-bot ，按綠色的「**Code**」按鈕，選「**Download ZIP**」，下載後**解壓縮**到你找得到的地方（例如「文件」資料夾）。
+
+### 步驟 2：打開「終端機」並進到專案資料夾
+
+「終端機」是一個讓你用文字下指令的視窗，不用怕，只要**照著貼**就好。
+
+- **Windows 11**：打開剛解壓縮的資料夾，在空白處**按住 Shift 再按滑鼠右鍵**，選「**在此處開啟 PowerShell 視窗**」（或「在終端機中開啟」）。
+- **Mac／Linux**：開啟「終端機」，輸入 `cd ` （cd 後面有一個空白），把解壓縮的資料夾用滑鼠拖進視窗，再按 Enter。
+
+### 步驟 3：執行啟動指令
+
+- **Windows 11**，貼上並按 Enter：
+  ```
+  powershell -ExecutionPolicy Bypass -File .\start-win11.ps1
+  ```
+- **Mac／Linux**，貼上並按 Enter：
+  ```
+  chmod +x ./start-linux.sh && ./start-linux.sh
+  ```
+
+第一次執行會花幾分鐘下載需要的東西，請耐心等候。程式會**自動檢查**你的電腦缺了什麼，缺什麼會用中文告訴你怎麼補。
+
+### 步驟 4：貼上你的 API 金鑰
+
+第一次執行時，程式會請你輸入剛剛複製的金鑰。
+- 貼上去之後**畫面上不會顯示任何字**，這是為了保護你，是正常的，直接按 Enter 即可。
+- 如果它改成打開一個文字檔（記事本）請你填寫，就把金鑰貼在 `GEMINI_API_KEY=` 後面的引號中間，存檔後**再執行一次步驟 3**。
+
+### 步驟 5：打開網頁
+
+看到程式啟動完成後，打開瀏覽器（建議用 **Chrome** 或 **Edge**），在網址列輸入：
+
+```
+http://localhost:3000
 ```
 
-Copy `.env.example` to `.env` and fill in your values:
+看到操作畫面就成功了。
 
-```bash
-cp .env.example .env
-chmod 600 .env
-```
+> **請保持終端機視窗開著。** 關掉它，小幫手就會停止。
 
-Edit `.env` with at minimum:
-- `TELEGRAM_BOT_TOKEN` — from @BotFather (required; the bot exits without it)
-- `ALLOWED_USER_IDS` — comma-separated Telegram user IDs (empty = deny all)
-- `ZEN_API_KEY` — OpenCode Zen API key (required; the bot exits without it)
-- `WHISPER_API_KEY` — Groq API key (or set `WHISPER_URL` for self-hosted);
-  without either, text chat works but voice transcription fails
+---
 
-Redis is optional at runtime: if it is unreachable, quotas are simply not
-enforced (fail-open).
+## 4. 怎麼使用
 
-Run:
+- **打字聊天**：在下方輸入框輸入文字，按 Enter 送出。
+- **語音聊天**：按麥克風按鈕說話。第一次使用時瀏覽器會問「是否允許使用麥克風」，請按「**允許**」。
+- **常用指令**（在輸入框輸入）：
+  - `/reset`：清除目前這輪對話的記憶，重新開始。
+  - `/status`：查看系統目前的狀態。
+- 畫面上方如果出現**紅色或黃色的提示**，通常會直接告訴你缺了什麼、怎麼修，照著做即可。
 
-```bash
-./start.sh
-```
+**小技巧**
+- 想問新話題前，先打 `/reset`，AI 比較不會被前面的內容干擾。
+- 在安靜的地方說話，辨識會比較準。
+- 一次說一件事，比一次問很多件事更準確。
 
-## Configuration
+---
 
-| Variable | Default | Description |
-|----------|---------|-------------|
-| `TELEGRAM_BOT_TOKEN` | (required) | Telegram bot token |
-| `ALLOWED_USER_IDS` | (empty) | Comma-separated allowed user IDs; empty = deny all |
-| `ZEN_API_BASE` | `https://opencode.ai/inference/openai/v1` | LLM API base URL |
-| `ZEN_MODEL` | `deepseek-v4.1-flash-free` | LLM model name |
-| `ZEN_API_KEY` | (required) | Zen API key |
-| `WHISPER_API_BASE` | `https://api.groq.com/openai/v1` | Whisper API base URL |
-| `WHISPER_API_KEY` | (required) | Whisper API key (Groq) |
-| `WHISPER_MODEL` | `whisper-large-v3-turbo` | Whisper model |
-| `WHISPER_LANGUAGE` | `zh` | Transcription language hint |
-| `WHISPER_URL` | (empty) | Self-hosted Whisper URL (overrides Groq) |
-| `TTS_VOICE` | `zh-CN-XiaoxiaoNeural` | edge-tts voice for spoken replies |
-| `REDIS_URL` | `redis://127.0.0.1:6379/0` | Redis for daily quotas |
-| `DAILY_REQUEST_LIMIT` | `50` | Requests per user per day |
-| `TIMEZONE` | `Asia/Taipei` | Timezone for daily quota reset |
-| `MAX_VOICE_BYTES` | `10485760` | Max voice message size (10 MB) |
-| `TMP_DIR` | `~/.cache/telegram-voice-bot/tmp` | Temp directory for voice/TTS files |
-| `BOT_WORKERS` | `1` | Worker pool size (keep 1 on low RAM) |
-| `CONCURRENT_UPDATES` | `1` | PTB concurrent updates (keep 1 on low RAM) |
+## 5. 下次要用的時候
 
-## Architecture
+不用重新安裝。再做一次：
+
+1. 打開終端機，進到專案資料夾（同 3-步驟 2）。
+2. 執行啟動指令（同 3-步驟 3）。
+3. 瀏覽器開啟 `http://localhost:3000`。
+
+要結束時，回到終端機視窗，按 **Ctrl + C**，或直接關掉視窗即可。
+
+---
+
+## 6. 遇到問題怎麼辦
+
+**先做這件事：** 在終端機（專案資料夾中）輸入下面這行，它會**自動檢查**你的電腦並告訴你哪裡有問題、怎麼修：
 
 ```
-main.py
-  ├── post_init → WorkerPool (1 worker, TTS semaphore=3)
-  ├── post_stop → close clients + release lock
-  └── run_polling (concurrent_updates=1)
-
-bot/handlers.py
-  ├── start          — /command handler
-  ├── handle_text    — text messages → WorkerPool
-  └── handle_voice   — voice → download → Whisper → WorkerPool
-
-bot/worker.py
-  ├── Phase 1: LLM stream (SSE) → partial text + TTS sentence queueing
-  ├── Phase 2: fallback to non-streaming chat() on stream failure
-  └── Phase 3/4: TTS concat (ffmpeg) + final text delivery
-
-bot/opencode_client.py
-  ├── chat()         — non-streaming LLM with retry
-  ├── chat_stream()  — SSE streaming, propagates transport errors
-  └── tts()          — edge-tts synthesis
-
-bot/whisper.py
-  └── transcribe()   — Groq Whisper with file streaming + retry
-
-bot/redis_client.py
-  └── check_daily_quota() — Lua INCR + EXPIRE, fail-open
-
-bot/retry.py
-  └── request_with_retry() — 429/5xx backoff, Retry-After support
+npm run doctor
 ```
 
-## Security
+| 狀況 | 可能原因與做法 |
+| --- | --- |
+| 說「找不到 node／python」 | 還沒安裝，或安裝後沒有**重開終端機**。重新照第 2 節安裝並重開視窗。Python 安裝時要勾「Add to PATH」。 |
+| 可以打字，但**語音不能用** | 通常是少了 ffmpeg。照第 2 節安裝，裝完**重開終端機**再啟動。 |
+| 瀏覽器**問不到麥克風** | 網址要是 `http://localhost:3000`；並在網址列左邊的鎖頭／設定圖示中把麥克風設為「允許」。 |
+| 網頁打不開 | 終端機視窗是不是關了？重新啟動。也可能是 3000 號埠被別的程式佔用，`npm run doctor` 會告訴你。 |
+| 說金鑰無效或沒有回答 | 金鑰貼錯或過期。到 `.env` 檔案確認 `GEMINI_API_KEY` 有沒有貼對（前後不要多空白），或到 Google 重新建立一把。 |
+| 回答很慢或突然停住 | 網路不穩，或 Google 的免費額度暫時用完。等一下再試。 |
+| 出現「請求過於頻繁」 | 送得太快了。等幾秒再送。 |
+| 一則訊息被擋下，說是「安全檢查」 | 內容看起來像是在想辦法改變或套取 AI 的規則，系統會自動攔截。換個方式說出你真正想問的事即可。 |
 
-- `.env` is never committed; keep permissions `600`
-- API keys are redacted from logs via `TokenFilter`
-- Allowlist defaults to deny-all
-- Voice files capped at 10 MB to prevent abuse
-- Redis quota failures fail-open (bot stays up, but no quota enforcement during outage)
+仍然解決不了？請把終端機上**紅色的錯誤文字**複製下來（**不要包含你的金鑰**），到專案的 [Issues 頁面](https://github.com/Ya-wenWu/telegram-voice-bot/issues) 發問。
 
-## Development
+---
 
-```bash
-# Install dev tools (pytest, ruff, mypy)
-source .venv/bin/activate
-pip install -r requirements-dev.txt
+## 7. 安全小提醒
 
-# Run tests
-pytest
+- **金鑰＝密碼。** 不要傳給別人，不要貼到聊天室、社群或截圖。專案裡的 `.env` 檔案存放你的金鑰，**不要把它寄給別人或上傳到網路**。
+- **只在自己的電腦上用。** 預設只有你這台電腦能打開（`localhost`）。**不要**自己把它開放到網際網路上，除非你請懂技術的人協助設定。
+- **別人給你的檔案要小心。** 不要照著不明來源的教學去執行指令。
+- **對話內容**會送到 Google 的 AI 服務處理，請不要輸入密碼、身分證字號、銀行卡號等敏感資料。
+- 這個程式已內建防護：會擋掉想騙 AI 洩漏設定的訊息、把訊息裡看起來像金鑰的內容遮成 `****`，也會限制短時間內送太多次。這些是**輔助**，不代表萬無一失，上面的好習慣仍然重要。
 
-# Lint
-ruff check .
+---
 
-# Format check
-ruff format --check .
-```
+## 8. 名詞小解釋
 
-## Deployment
+| 名詞 | 白話說明 |
+| --- | --- |
+| **終端機／PowerShell** | 用打字下指令的黑色（或藍色）視窗。 |
+| **API 金鑰** | AI 服務給你的專屬通行證，用來證明「是你在使用」。 |
+| **localhost** | 「這台電腦自己」。`http://localhost:3000` 代表打開你這台電腦上正在跑的小幫手。 |
+| **ffmpeg** | 一個處理聲音的小工具，讓語音可以被轉換。 |
+| **`.env` 檔案** | 存放你的金鑰與設定的檔案，只在你的電腦上。 |
+| **Node.js／Python** | 讓這個程式跑起來所需的兩個基礎軟體。 |
 
-For production on a 1 vCPU / 1.4 GiB host, consider:
-- `systemd --user` unit with `MemoryMax=700M`
-- Log rotation via `logrotate`
-- Redis with memory limit (64 MB recommended)
+---
 
-## License
+## 9. 已知限制（請先知道）
 
-MIT
+為了讓你有正確的期待，這裡誠實列出目前**做不到**或**還沒驗證**的事。
+
+**使用上的限制**
+- **只適合自己一個人在自己電腦上用。** 它不是多人共用的服務，沒有「每個人各自登入」的功能。如果設定了 `WEB_API_TOKEN`，所有拿到這組通行碼的人會共用同一份對話記憶與使用量。
+- **不要直接放到網路上讓別人連。** 要對外開放，需要懂技術的人另外設定（例如通行碼與反向代理）。
+- **語音需要 ffmpeg 與麥克風權限。** 少了其中之一，只能打字。
+- **會用到網路與 Google 的 AI 服務。** 沒網路就無法回答；免費額度有限，用完要等或付費。
+- **AI 會出錯。** 回答可能不正確或過時，重要的事請自己再查證。
+
+**安全防護的限制**
+- **攔截「想騙 AI 洩漏規則」的功能是用規則比對**，擋得住常見寫法，但**擋不住刻意改寫、換語言或分多次拆開的攻擊**。它是輔助，不是保證。
+- **遮蔽金鑰只涵蓋已知的格式與已接上的輸出位置**；如果之後有人新增功能卻沒接上遮蔽，仍可能漏出。
+- **防洗版與限速的紀錄只存在記憶體**：重新啟動就歸零，也不會在多台電腦間共享。
+- **每日使用額度依賴 Redis。** 若 Redis 故障，系統會選擇「繼續可用」，額度暫時不再被強制。
+- **安裝套件時有防護**（不執行安裝腳本、檢查雜湊與已知惡意版本），但**擋不住「第一天就是壞的」新套件**；這類問題只能靠人工留意與及時更新。
+
+**尚未驗證**
+- **Windows 與 Debian 的安裝／啟動腳本**沒有在真實的機器上完整跑過，第一次使用若遇到狀況，請回報。
+- **沒有做過大量使用的壓力測試**，不清楚同時很多人使用時的表現。
+- 本手冊的步驟是依程式與腳本撰寫，**尚未請真正的新手照著做一遍**。
+
+**版本需求**
+- Node.js 建議 **22 或更新**（最低 20.19）。啟動腳本目前只檢查到 20，若你的版本太舊但在 20.19 以下，可能出現看不懂的錯誤，請先升級。
+
+更完整的技術說明與已知缺口：[安全設計與取捨](docs/安全設計與取捨.md)。
+
+---
+
+想了解技術細節、安全設計或參與開發：[開發者說明](docs/開發者說明.md)、[安全設計與取捨](docs/安全設計與取捨.md)、[開發安全規範](docs/開發安全規範.md)。
