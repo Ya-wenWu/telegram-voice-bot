@@ -54,6 +54,8 @@ web-voice-bot-complete/
 
 專案內建跨平台自動化配置腳本，可一鍵安裝 **Gitleaks**、**Node.js v24 LTS**、**SonarQube for IDE**，並自動掛載 **Git Pre-commit Hook** 防止敏感資料外洩。
 
+> 安全說明：腳本不會執行任何未驗證的遠端程式。Linux 會下載**固定版本**的 Gitleaks 並驗證 SHA-256（可用環境變數 `GITLEAKS_SHA256` 提供你自己取得的雜湊，驗證更嚴格）；macOS 需**先自行安裝 Homebrew**（https://brew.sh）；Windows 的 SonarQube for IDE 需從 Visual Studio 擴充功能管理員**手動安裝**。
+
 ### 1. 執行方式（Windows 請先關閉 Visual Studio 再執行）
 * **Windows 10 / 11（Visual Studio 2022 / 2026）**：
   ```powershell

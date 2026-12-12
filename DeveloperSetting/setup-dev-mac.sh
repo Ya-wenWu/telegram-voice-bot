@@ -8,19 +8,18 @@ echo "工作目錄已鎖定為專案根目錄: $(pwd)"
 
 echo "=== 1. 檢查並安裝 Homebrew (macOS 套件管理器) ==="
 if ! command -v brew >/dev/null 2>&1; then
-  echo "未偵測到 Homebrew，正在為您自動安裝..."
-  BREW_RAW="https://raw.githubusercontent.com"
-  /bin/bash -c "$(curl -fsSL "$BREW_RAW/Homebrew/install/HEAD/install.sh")"
-  # 載入 Apple Silicon 或 Intel Mac 的 Homebrew 環境變數
-  if [ -x "/opt/homebrew/bin/brew" ]; then
-    eval "$(/opt/homebrew/bin/brew shellenv)"
-  elif [ -x "/usr/local/bin/brew" ]; then
-    eval "$(/usr/local/bin/brew shellenv)"
-  fi
-else
-  echo "Homebrew 已安裝。"
+  # 不再自動執行 `curl | bash`（下載後未經驗證就執行遠端腳本）。請自行安裝 Homebrew 後再跑一次本腳本。
+  echo "未偵測到 Homebrew。請先到 https://brew.sh 依官方說明安裝（建議自己看過安裝腳本再執行），"
+  echo "安裝完成後重新開啟終端機，再執行一次本腳本。"
+  exit 1
 fi
-
+# 載入 Apple Silicon 或 Intel Mac 的 Homebrew 環境變數
+if [ -x "/opt/homebrew/bin/brew" ]; then
+  eval "$(/opt/homebrew/bin/brew shellenv)"
+elif [ -x "/usr/local/bin/brew" ]; then
+  eval "$(/usr/local/bin/brew shellenv)"
+fi
+echo "Homebrew 已安裝。"
 
 echo "=== 2. 自動安裝 Gitleaks 與 Node.js ==="
 if ! command -v gitleaks >/dev/null 2>&1; then
