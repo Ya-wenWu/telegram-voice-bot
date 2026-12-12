@@ -21,25 +21,10 @@ if (-not (Get-Command node -ErrorAction SilentlyContinue)) {
     Write-Host "Node.js 已安裝。" -ForegroundColor Green
 }
 
-Write-Host "=== 3. 自動下載並安裝 Visual Studio 擴充套件：SonarQube for IDE ===" -ForegroundColor Cyan
-$vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
-if (Test-Path $vswhere) {
-    $vsInstallDir = & $vswhere -latest -products * -property installationPath
-    $vsixInstaller = Join-Path $vsInstallDir "Common7\IDE\VSIXInstaller.exe"
-    if (Test-Path $vsixInstaller) {
-        Write-Host "正在從 Visual Studio Marketplace 下載 SonarQube for IDE..." -ForegroundColor Yellow
-        $galleryHost = "https://marketplace.visualstudio.com"
-        $vsixUrl = "$galleryHost/_apis/public/gallery/publishers/SonarSource/vsextensions/SonarLintforVisualStudio2022/latest/vspackage"
-        $vsixPath = Join-Path $env:TEMP "SonarQubeForIDE.vsix"
-        Invoke-WebRequest -Uri $vsixUrl -OutFile $vsixPath -UseBasicParsing
-        Write-Host "正在執行靜默安裝（請確保 Visual Studio 已關閉）..." -ForegroundColor Yellow
-        Start-Process -FilePath $vsixInstaller -ArgumentList "/q", "`"$vsixPath`"" -Wait
-        Remove-Item $vsixPath -Force -ErrorAction SilentlyContinue
-        Write-Host "SonarQube for IDE 安裝程序執行完畢。" -ForegroundColor Green
-    }
-} else {
-    Write-Warning "未偵測到 Visual Studio，請先安裝 Visual Studio 後再安裝 SonarQube for IDE。"
-}
+Write-Host "=== 3. SonarQube for IDE（Visual Studio 擴充套件，請手動安裝）===" -ForegroundColor Cyan
+# 不再自動下載「最新版」並靜默安裝：下載的 VSIX 沒有固定版本、也沒有雜湊驗證，等於執行未驗證的程式碼。
+Write-Host "請在 Visual Studio 內：擴充功能 > 管理擴充功能 > 搜尋「SonarQube for IDE」（發行者 SonarSource）> 安裝。" -ForegroundColor Yellow
+Write-Host "從 Visual Studio 內建的擴充功能管理員安裝，會由 Visual Studio 驗證發行者簽章。" -ForegroundColor Yellow
 
 Write-Host "=== 4. 寫入 SonarQube for IDE 敏感資料規則 (S2068 / S6437) ===" -ForegroundColor Cyan
 $sonarDir = Join-Path $env:APPDATA "SonarLint for Visual Studio"
