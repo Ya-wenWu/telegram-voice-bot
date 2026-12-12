@@ -246,7 +246,9 @@ def _write_state_atomic(state: dict) -> None:
     STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
     serialized = json.dumps(state, ensure_ascii=False, indent=2)
     tmp_path = STATE_FILE.with_name(f".{STATE_FILE.name}.{os.getpid()}.tmp")
-    with open(tmp_path, "w", encoding="utf-8") as fh:
+    # 0o600 from creation: the state holds the allowlist and chat history, so never rely on umask.
+    fd = os.open(tmp_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as fh:
         fh.write(serialized)
         fh.flush()
         os.fsync(fh.fileno())
