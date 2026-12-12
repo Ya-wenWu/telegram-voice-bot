@@ -8,14 +8,13 @@
  * https://www.csa.gov.sg/alerts-and-advisories/advisories/ad-2026-002/
  */
 import { readFileSync } from 'node:fs';
-
-const denylist = JSON.parse(readFileSync('scripts/malicious-packages.json', 'utf8')).packages;
+import { fileURLToPath } from 'node:url';
 
 /**
  * Each parser takes the file TEXT and returns {name, version}[]. Files are read below with
  * literal paths, and a missing lockfile is an error (never silently skipped).
  */
-function fromPackageLock(text) {
+export function fromPackageLock(text) {
   const lock = JSON.parse(text);
   return Object.entries(lock.packages ?? {})
     .filter(([path]) => path.includes('node_modules/'))
@@ -23,7 +22,7 @@ function fromPackageLock(text) {
 }
 
 /** bun.lock lines look like:   "name": ["name@1.2.3", "", {...}, "sha512-..."], */
-function fromBunLock(text) {
+export function fromBunLock(text) {
   const found = [];
   for (const line of text.split('\n')) {
     const marker = line.indexOf('": ["');
@@ -37,7 +36,7 @@ function fromBunLock(text) {
 }
 
 /** pip lock lines look like:   name==1.2.3 \   (hash and comment lines are indented or start with #) */
-function fromPipLock(text) {
+export function fromPipLock(text) {
   const found = [];
   for (const line of text.split('\n')) {
     if (line.length === 0 || line[0] === ' ' || line[0] === '#') continue;
@@ -49,6 +48,26 @@ function fromPipLock(text) {
   return found;
 }
 
+/**
+ * Match every lockfile's entries against the denylist.
+ * `empty` lists files that parsed to zero entries: a parser that silently breaks on one file must
+ * not be masked by the other files still yielding entries.
+ */
+export function scanSources(sources, denylist) {
+  const hits = [];
+  const empty = [];
+  let scanned = 0;
+  for (const [file, entries] of Object.entries(sources)) {
+    if (entries.length === 0) empty.push(file);
+    scanned += entries.length;
+    for (const { name, version } of entries) {
+      const bad = denylist.find((d) => d.name === name && (d.versions.includes('*') || d.versions.includes(version)));
+      if (bad) hits.push(`${file}: ${name}@${version} (${bad.note})`);
+    }
+  }
+  return { hits, empty, scanned };
+}
+
 function readLockfile(label, read) {
   try {
     return read();
@@ -58,33 +77,30 @@ function readLockfile(label, read) {
   }
 }
 
-const sources = {
-  'package-lock.json': fromPackageLock(readLockfile('package-lock.json', () => readFileSync('package-lock.json', 'utf8'))),
-  'bun.lock': fromBunLock(readLockfile('bun.lock', () => readFileSync('bun.lock', 'utf8'))),
-  'telegram-voice-bot/requirements.lock': fromPipLock(
-    readLockfile('requirements.lock', () => readFileSync('telegram-voice-bot/requirements.lock', 'utf8'))
-  ),
-  'telegram-voice-bot/requirements-dev.lock': fromPipLock(
-    readLockfile('requirements-dev.lock', () => readFileSync('telegram-voice-bot/requirements-dev.lock', 'utf8'))
-  ),
-};
+function main() {
+  const denylist = JSON.parse(readFileSync('scripts/malicious-packages.json', 'utf8')).packages;
+  const sources = {
+    'package-lock.json': fromPackageLock(readLockfile('package-lock.json', () => readFileSync('package-lock.json', 'utf8'))),
+    'bun.lock': fromBunLock(readLockfile('bun.lock', () => readFileSync('bun.lock', 'utf8'))),
+    'telegram-voice-bot/requirements.lock': fromPipLock(
+      readLockfile('requirements.lock', () => readFileSync('telegram-voice-bot/requirements.lock', 'utf8'))
+    ),
+    'telegram-voice-bot/requirements-dev.lock': fromPipLock(
+      readLockfile('requirements-dev.lock', () => readFileSync('telegram-voice-bot/requirements-dev.lock', 'utf8'))
+    ),
+  };
 
-const hits = [];
-let scanned = 0;
-for (const [file, entries] of Object.entries(sources)) {
-  scanned += entries.length;
-  for (const { name, version } of entries) {
-    const bad = denylist.find((d) => d.name === name && (d.versions.includes('*') || d.versions.includes(version)));
-    if (bad) hits.push(`${file}: ${name}@${version} (${bad.note})`);
+  const { hits, empty, scanned } = scanSources(sources, denylist);
+  if (empty.length > 0) {
+    console.error(`check-malicious-packages: parsed to zero entries (parser or file is broken): ${empty.join(', ')}`);
+    process.exit(2);
   }
+  if (hits.length > 0) {
+    console.error('Known-malicious package versions found:\n  ' + hits.join('\n  '));
+    process.exit(1);
+  }
+  console.log(`check-malicious-packages: ${scanned} lockfile entries in ${Object.keys(sources).length} files, ${denylist.length} denylist rules, no match.`);
 }
 
-if (scanned === 0) {
-  console.error('check-malicious-packages: no lockfile entries were read; the parser or file paths are broken.');
-  process.exit(2);
-}
-if (hits.length > 0) {
-  console.error('Known-malicious package versions found:\n  ' + hits.join('\n  '));
-  process.exit(1);
-}
-console.log(`check-malicious-packages: ${scanned} lockfile entries, ${denylist.length} denylist rules, no match.`);
+// Run only when executed directly, so the tests can import the parsers and scanSources.
+if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) main();
