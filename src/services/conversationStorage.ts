@@ -150,7 +150,7 @@ export function synthesizeTurnsFromServerPairs(
   todayKey: string
 ): PersistedChatTurn[] {
   const numericUserId = Number.parseInt(chatId, 10);
-  const resolvedUserId = Number.isFinite(numericUserId) ? numericUserId : 123456;
+  const resolvedUserId = Number.isFinite(numericUserId) ? numericUserId : 0;
   const result: PersistedChatTurn[] = [];
   const nowIso = new Date().toISOString();
 

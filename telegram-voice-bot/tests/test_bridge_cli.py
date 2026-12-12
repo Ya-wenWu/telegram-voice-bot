@@ -23,6 +23,8 @@ pytestmark = pytest.mark.skipif(
 @pytest.fixture
 def bridge_env(tmp_path, monkeypatch, capsys):
     """Callable ``run(cmd, payload) -> (exit_code, result)`` bound to a fresh state file."""
+    # The test user must be allowlisted explicitly: there is no built-in default identity.
+    monkeypatch.setenv("ALLOWED_USER_IDS", "123456")
     with bridge_import_env(monkeypatch, tmp_path):
         import bot_bridge as bridge
 
@@ -174,6 +176,41 @@ class TestStateCommands:
     def test_sync_history_requires_list(self, bridge_env):
         _, result = bridge_env("sync_history", {"turns": "x"})
         assert result == {"ok": False, "error": "turns must be a list"}
+
+
+class TestNoDefaultIdentity:
+    """A fresh install must deny everyone until the operator names who may use the bot."""
+
+    def test_unconfigured_allowlist_denies_everyone(
+        self, tmp_path, monkeypatch, capsys
+    ):
+        monkeypatch.delenv("ALLOWED_USER_IDS", raising=False)
+        with bridge_import_env(monkeypatch, tmp_path):
+            import bot_bridge as bridge
+
+        monkeypatch.setattr(sys, "argv", ["bot_bridge.py", "prepare"])
+        monkeypatch.setattr(
+            sys,
+            "stdin",
+            io.StringIO(json.dumps({"userId": 123456, "chatId": "c", "text": "hi"})),
+        )
+        asyncio.run(bridge.main())
+        result = json.loads(capsys.readouterr().out.strip())
+        forget_bridge_modules()
+        assert result.get("rejected") is True
+
+    def test_legacy_saved_default_is_not_trusted(self, tmp_path, monkeypatch):
+        monkeypatch.delenv("ALLOWED_USER_IDS", raising=False)
+        with bridge_import_env(monkeypatch, tmp_path):
+            from bridge_lib import botstate, compat
+
+            compat.STATE_FILE.write_text(
+                json.dumps({"config": {"ALLOWED_USER_IDS": "123456"}}), encoding="utf-8"
+            )
+            botstate.STATE_FILE = compat.STATE_FILE
+            state = botstate.load_state()
+        forget_bridge_modules()
+        assert state["config"]["ALLOWED_USER_IDS"] == ""
 
 
 class TestSensitiveOutputIsMasked:

@@ -2904,7 +2904,7 @@ async function createServer() {
         gitCommit: 'uninitialized',
         commitsAhead: [],
         config: {
-          ALLOWED_USER_IDS: '123456',
+          ALLOWED_USER_IDS: '',
           TTS_PROVIDER: 'edge',
           TTS_VOICE: 'zh-TW-HsiaoChenNeural',
           BOT_WORKERS: 1,
@@ -3305,7 +3305,7 @@ async function createServer() {
         }
         const botId = extractBotId(req);
         const authed = hasValidWebApiBearerToken(req);
-        const userId = resolveUserId(authed, Number.parseInt(String(req.headers['x-voice-user-id'] ?? '123456'), 10));
+        const userId = resolveUserId(authed, Number.parseInt(String(req.headers['x-voice-user-id'] ?? ''), 10));
         const chatId = resolveChatId(authed, String(req.headers['x-voice-chat-id'] ?? '').trim(), userId);
         const mimeType = String(req.headers['x-voice-mime-type'] ?? req.headers['content-type'] ?? 'audio/webm');
         const isVoice = String(req.headers['x-voice-is-voice'] ?? 'true') !== 'false';

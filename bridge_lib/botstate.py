@@ -22,6 +22,7 @@ from bridge_lib.compat import (
     ACTIVE_PROFILE,
     DEFAULT_BOT_ENTRY,
     DEFAULT_CONFIG,
+    LEGACY_DEFAULT_ALLOWLIST,
     MAX_DAILY_ROUND_TRIPS,
     STATE_FILE,
     STATE_SCHEMA_VERSION,
@@ -212,6 +213,12 @@ def load_state(day_key: str | None = None) -> dict:
             try:
                 data = json.loads(STATE_FILE.read_text(encoding="utf-8"))
                 cfg = {**DEFAULT_CONFIG, **data.get("config", {})}
+                if str(cfg["ALLOWED_USER_IDS"]).strip() == LEGACY_DEFAULT_ALLOWLIST:
+                    # Old installs saved the guessable built-in default; treat it as unconfigured.
+                    logger.warning(
+                        "Replacing legacy default allowlist with the configured one"
+                    )
+                    cfg["ALLOWED_USER_IDS"] = DEFAULT_CONFIG["ALLOWED_USER_IDS"]
                 state = {
                     "schema_version": STATE_SCHEMA_VERSION,
                     "config": cfg,
