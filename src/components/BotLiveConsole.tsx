@@ -352,6 +352,8 @@ function getSpeechRecognitionCtor(): SpeechRecognitionCtor | null {
 export function BotLiveConsole() {
   const [status, setStatus] = useState<BotStatus | null>(null);
   const [configForm, setConfigForm] = useState<BotConfig | null>(null);
+  // Needed only to change ALLOWED_USER_IDS; kept in memory, never stored or sent elsewhere.
+  const [adminToken, setAdminToken] = useState('');
   const [loadingStatus, setLoadingStatus] = useState(true);
   const [statusError, setStatusError] = useState<string | null>(null);
   const [failedRecordingUrl, setFailedRecordingUrl] = useState<string | null>(null);
@@ -1626,7 +1628,11 @@ export function BotLiveConsole() {
     try {
       const res = await botGuardFetch('/api/bot/config', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...buildBotGuardHeaders() },
+        headers: {
+          'Content-Type': 'application/json',
+          ...buildBotGuardHeaders(),
+          ...(adminToken.trim() ? { 'X-Admin-Token': adminToken.trim() } : {}),
+        },
         body: JSON.stringify({ ...configForm, _hp: honeypotValue }),
       });
       const data = (await res.json()) as { ok?: boolean; config?: BotConfig; error?: string };
@@ -2889,12 +2895,27 @@ export function BotLiveConsole() {
                   <label className="block text-xs font-medium text-slate-700 mb-1">
                     ALLOWED_USER_IDS (comma-separated)
                   </label>
+                  <p className="text-[11px] text-slate-500 mb-1">
+                    為保護隱私，目前白名單只顯示筆數。要更換請輸入完整新名單，並填寫下方管理員 Token；不修改就保持原樣。
+                  </p>
                   <input
                     type="text"
                     value={configForm.ALLOWED_USER_IDS}
                     onChange={(e) =>
                       setConfigForm({ ...configForm, ALLOWED_USER_IDS: e.target.value })
                     }
+                    className="w-full h-9 px-3 text-xs font-mono bg-slate-50 border border-slate-300 rounded-md text-slate-900 focus:outline-none focus:bg-white focus:border-blue-600"
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-medium text-slate-700 mb-1">
+                    管理員 Token（僅修改白名單時需要）
+                  </label>
+                  <input
+                    type="password"
+                    autoComplete="off"
+                    value={adminToken}
+                    onChange={(e) => setAdminToken(e.target.value)}
                     className="w-full h-9 px-3 text-xs font-mono bg-slate-50 border border-slate-300 rounded-md text-slate-900 focus:outline-none focus:bg-white focus:border-blue-600"
                   />
                 </div>

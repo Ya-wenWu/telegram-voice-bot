@@ -231,6 +231,23 @@ class TestSensitiveOutputIsMasked:
         assert result["ok"] is True
         assert "chat-secret-77" not in json.dumps(result)
 
+    def test_status_and_config_responses_do_not_carry_allowlist(self, configured):
+        """/api/bot/status and /api/bot/config spread these results straight to the browser."""
+        _, status = configured("status", {})
+        _, saved = configured("config", {"TTS_VOICE": "zh-TW-HsiaoChenNeural"})
+        for result in (status, saved):
+            dumped = json.dumps(result, ensure_ascii=False)
+            assert "135791" not in dumped and "246802" not in dumped
+            assert result["config"]["ALLOWED_USER_IDS"] == "****（共 2 個）"
+
+    def test_echoing_the_masked_allowlist_does_not_overwrite_it(self, configured):
+        _, saved = configured("config", {"ALLOWED_USER_IDS": "****（共 2 個）"})
+        assert saved["ok"] is True
+        result = prepare(configured, "/status", userId=135791, chatId="c")
+        assert "白名單：****（共 2 個）" in result["reply"]
+        _, rejected = configured("check_access", {"userId": 246802, "chatId": "c", "text": "hi"})
+        assert not rejected.get("rejected")
+
     def test_masked_count_hides_content_and_length(self, bridge_env):
         from bridge_lib.masking import MASK, masked_count
 

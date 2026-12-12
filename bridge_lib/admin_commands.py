@@ -9,7 +9,7 @@ import sys
 import time
 from pathlib import Path
 
-from bridge_lib.botstate import load_state, sanitize_bot_id, save_state
+from bridge_lib.botstate import load_state, parse_allowed_ids, sanitize_bot_id, save_state
 from bridge_lib.compat import (
     ACTIVE_PROFILE,
     BOT_REPO,
@@ -17,8 +17,16 @@ from bridge_lib.compat import (
     check_daily_quota,
     close_redis,
 )
+from bridge_lib.masking import MASK, masked_count
 
 logger = logging.getLogger(__name__)
+
+
+def public_config(cfg: dict) -> dict:
+    """Config safe to return to the browser: the allowlist is shown only as a masked count."""
+    safe = dict(cfg)
+    safe["ALLOWED_USER_IDS"] = masked_count(parse_allowed_ids(str(cfg.get("ALLOWED_USER_IDS", ""))))
+    return safe
 
 
 def _read_git_status_sync() -> tuple[str, str, list[str]]:
@@ -81,7 +89,7 @@ async def cmd_status() -> dict:
         "gitBranch": git_branch,
         "gitCommit": git_commit,
         "commitsAhead": git_log,
-        "config": state["config"],
+        "config": public_config(state["config"]),
         "deploymentProfile": ACTIVE_PROFILE.to_dict(),
         "activeBots": state["bots"],
         "memoryStats": {
@@ -189,6 +197,9 @@ def cmd_update_config(payload: dict) -> dict:
     for key, default_val in DEFAULT_CONFIG.items():
         if key in payload:
             val = payload[key]
+            # The browser only ever sees the masked allowlist; echoing it back must not overwrite it.
+            if key == "ALLOWED_USER_IDS" and str(val).strip().startswith(MASK):
+                continue
             if isinstance(default_val, int):
                 try:
                     num = int(val)
@@ -209,7 +220,7 @@ def cmd_update_config(payload: dict) -> dict:
                 cfg[key] = str(val).strip()
     state["config"] = cfg
     save_state(state)
-    return {"ok": True, "config": cfg}
+    return {"ok": True, "config": public_config(cfg)}
 
 
 def _check_summary(res: "subprocess.CompletedProcess[str]") -> dict:
